@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+*.bak*
+*.npz
+*.mp4
+*.mov
+*.MOV
+analysis_results/
+results_3d/
+test_vids/
+run_all.log
