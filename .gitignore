@@ -9,3 +9,4 @@ analysis_results/
 results_3d/
 test_vids/
 run_all.log
+*.blend1
