@@ -55,3 +55,15 @@ ROM-weighted mean, plain mean, upper/lower only, and a 50/50 blend with the cont
 Findings on the synthetic bank: max-of-halves holds up better than the 4-joint pattern vector when a variant changes only one half
 (squat held-out recall 0.80 vs 0.38), but strict pull-up, handstand push-up and push-up share one upper-body pattern with static legs,
 so they are only separated once context is added.
+
+## In the pipeline
+
+`1_core_pipeline/exercise_classifier.py` holds the signature code (shared with `make_bank.py`) and classifies each set found by
+`session_segmenter.py`; the result is `sets[i]["exercise"]` in `sets.json` and one printed line per set. It compares peak-to-peak
+cycles (the segmenter's own rep windows omit the rest ends and would not match the bank's full cycles). The bank is
+`bank/reference_bank.npz` (rebuilt by `make_bank.py`, 2.6 MB, committed).
+
+Pipeline-level check on synthetic keypoints (animation -> projection -> noise -> segmenter -> classifier, one 5-rep set per run):
+- bank as shipped, camera 0/45/90 deg: 43 of 45 runs detected a set, all 43 named correctly (42 with exactly 5 reps)
+- held out: the variant removed from the bank, camera 22/67/112/157 deg, 5 deg elevation: 58 of 60 detected, 51 correct.
+  All 7 errors are pull-ups named archer pull-up (reported with "high" confidence), so the confidence is not calibrated.

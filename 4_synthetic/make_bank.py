@@ -27,7 +27,8 @@ Signature of a rep (all from the 2D angles of elbow, shoulder, hip, knee, as the
 In a side-on view (2D shoulder width < 0.5 torso) only the limb nearer the camera is used, like compare_3d.py does;
 otherwise the left/right mean.
 
-Output (--out, default ./bank):  bank.npz (blocks + labels), meta.json (counts and parameter ranges).
+Output (--out, default ./bank):  bank.npz (blocks + labels), reference_bank.npz (compact copy for exercise_classifier.py, committed),
+meta.json (counts and parameter ranges).
 Deterministic for a given --seed.
 
     python make_bank.py                 # 15 variants x 8 azimuths x 10 sets x 5 reps = 6000 reps
@@ -40,10 +41,11 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE.parent / "1_core_pipeline"))       # exercise_classifier.py lives with the pipeline
 import project_views as pv
+from exercise_classifier import NP, signature, context          # the same code classifies real sets (session_segmenter.py)
 
 ORDER = pv.ORDER
-NP = 64                     # phase samples per rep
 M_HIP, M_SH = 17, 18        # virtual joints: mid-hip, mid-shoulder
 # (parent, child) in a forward-kinematics order; COCO-17 indices
 TREE = [(M_HIP, 11), (M_HIP, 12), (M_HIP, M_SH), (M_SH, 5), (M_SH, 6), (5, 7), (7, 9), (6, 8), (8, 10),
@@ -52,7 +54,6 @@ GROUP = {(M_HIP, 11): "hipw", (M_HIP, 12): "hipw", (M_HIP, M_SH): "torso", (M_SH
          (5, 7): "uarm", (6, 8): "uarm", (7, 9): "farm", (8, 10): "farm", (11, 13): "thigh", (12, 14): "thigh",
          (13, 15): "shank", (14, 16): "shank"}
 GROUPS = ("hipw", "torso", "shw", "uarm", "farm", "thigh", "shank")
-MIN_ROM, SOFT_ROM = 3.0, 15.0
 
 
 # ------------------------------------------------------------------------------------------------ body and motion
@@ -124,46 +125,7 @@ def keypoint_noise(rng, T, torso_px, frac):
     return frac * torso_px * (0.6 * white + 0.9 * corr) * mult[None, :, None]
 
 
-# ------------------------------------------------------------------------------------------------ signature
-def signature(ang):
-    """ang: (4,L) 2D angles (deg) over one rep in ORDER. -> dict of blocks (float32)."""
-    L = ang.shape[1]
-    x = np.linspace(0, L, NP, endpoint=False)
-    r = np.stack([np.interp(x, np.arange(L + 1), np.append(a, a[0])) for a in ang])
-    rom = r.max(1) - r.min(1)
-    dom = int(np.argmax(rom))
-    s = (r[dom] - r[dom].min()) / max(rom[dom], 1e-6)
-    w = np.clip((s - 0.75) / 0.25, 0, 1)
-    z = (w * np.exp(2j * np.pi * np.arange(NP) / NP)).sum()
-    shift = np.angle(z) / (2 * np.pi) * NP if abs(z) > 0.25 * max(w.sum(), 1e-9) else float(np.argmax(s))
-    pos = (np.arange(NP) + shift) % NP
-    ra = np.stack([np.interp(pos, np.arange(NP + 1), np.append(c, c[0])) for c in r])
-    mn, mx = ra.min(1, keepdims=True), ra.max(1, keepdims=True)
-    gate = np.clip(rom / SOFT_ROM, 0, 1)[:, None]
-    shape = 0.5 + ((ra - mn) / np.maximum(mx - mn, 1e-6) - 0.5) * gate
-    part = rom / max(rom.sum(), 1e-6)
-    F = np.fft.rfft(shape - shape.mean(1, keepdims=True), axis=1)
-    m1 = np.abs(F[:, 1]) + 1e-6
-    harm = np.stack([np.minimum(np.abs(F[:, 2]) / m1, 3), np.minimum(np.abs(F[:, 3]) / m1, 3)], 1) * gate
-    rel = np.angle(F[:, 1]) - np.angle(F[dom, 1])
-    lag = np.stack([np.cos(rel), np.sin(rel)], 1) * part[:, None]
-    raw = (ra - mn) / np.maximum(mx - mn, 1e-6)                  # plain per-joint min-max curve, no range-of-motion gate
-    return {"shape": shape.astype(np.float32), "raw": raw.astype(np.float32), "part": part.astype(np.float32), "harm": harm.astype(np.float32),
-            "lag": lag.astype(np.float32), "rom_abs": (rom / 180).astype(np.float32),
-            "level": (r.mean(1) / 180).astype(np.float32)}
-
-
 # ------------------------------------------------------------------------------------------------ one rep
-def context(K):
-    """K: (T,17,2) pixel keypoints (y down) -> 5 image-plane context values, see the module docstring"""
-    msh, mhp = (K[:, 5] + K[:, 6]) / 2, (K[:, 11] + K[:, 12]) / 2
-    tor = np.linalg.norm(msh - mhp, axis=-1) + 1e-6
-    trunk = (mhp[:, 1] - msh[:, 1]) / tor
-    hand = (msh[:, 1] - (K[:, 9, 1] + K[:, 10, 1]) / 2) / tor
-    ank = (mhp[:, 1] - (K[:, 15, 1] + K[:, 16, 1]) / 2) / tor
-    return np.array([trunk.mean(), np.ptp(trunk), hand.mean(), np.ptp(hand), ank.mean()], np.float32)
-
-
 def make_rep(E_rep, tables, centre, p, rng, args):
     """One augmented rep -> (signature dict, info dict). p holds the set-level parameters."""
     tempo = p["tempo"] * np.exp(rng.normal(0, 0.04))
@@ -235,6 +197,10 @@ def build(args):
     arrs = {k: np.stack(v) for k, v in blocks.items()}
     arrs.update({k: np.array(v) for k, v in lab.items()})
     np.savez_compressed(out / "bank.npz", **arrs)
+    ctx = arrs["ctx"].astype(np.float32)
+    np.savez_compressed(out / "reference_bank.npz", raw=arrs["raw"].astype(np.float16), ctx=ctx, exercise=arrs["exercise"],
+                        variant=arrs["variant"], az_nominal=arrs["az_nominal"].astype(np.float32),
+                        ctx_mean=ctx.mean(0), ctx_std=ctx.std(0) + 1e-6)        # compact copy used by the classifier
     n = len(arrs["exercise"])
     cls = {e: int((arrs["exercise"] == e).sum()) for e in sorted(set(arrs["exercise"]))}
     json.dump({"reps_total": n, "distinct_sets": len(set(arrs["set"])), "variants": len(files), "azimuths": args.azimuths,

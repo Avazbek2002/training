@@ -9,6 +9,8 @@ Off-the-shelf pretrained models only (no fine-tuning): 2D pose with RTMPose, opt
                            + periodicity + hysteresis; squats/lunges via the leg path, --no-free-legs to switch off)
     hspu_pipeline.py       pose extraction and athlete tracking (imported by the segmenter)
     tempo.py               per-rep rise/hold/fall phases and notation
+    exercise_classifier.py names the exercise of each set (kNN on 4-angle rep patterns + posture context vs a synthetic bank;
+                           --no-classify to skip, --bank to choose the bank). Provisional: the bank is not validated on real video
     physics.py             joint-torque / tension model (opt-in with --tension; needs a side-on camera)
     eval_dataset.py, select_frames.py, make_linkedin_video.py   older handstand-era tools (import hspu_pipeline)
 2_lift3d/         2D keypoints -> 3D and the comparison against 2D
@@ -18,13 +20,14 @@ Off-the-shelf pretrained models only (no fine-tuning): 2D pose with RTMPose, opt
     compare_3d.py          report, angle charts, per-side table; --video writes the footage + angle-chart overlay video
     overlay_video.py, pose3d_common.py
 3_utilities/      trim_clip.py (OpenCV trimmer when ffmpeg is missing), upload_minio.py, download_minio.py
+4_synthetic/      Blender reference animations (7 exercises), 2D projections, kNN bank + evaluation, reference_bank.npz used by the classifier
 tests/            synthetic tests (no models or videos needed):  bash tests/run_tests.sh
 run_all.sh        every video in test_vids/ -> segmenter -> MotionAGFormer -> SAM 3D Body -> comparison + overlay, from scratch
 ```
 
 ## Run
 ```
-python 1_core_pipeline/session_segmenter.py video.mp4 --out out            # sets, reps, tempo, charts
+python 1_core_pipeline/session_segmenter.py video.mp4 --out out            # sets, reps, tempo, charts, exercise name per set
 bash run_all.sh                                                           # everything, for every video in test_vids/ (background, log in run_all.log)
 SETS=1 SIDE=right DRYRUN=1 bash run_all.sh                                # options are documented at the top of run_all.sh
 ```

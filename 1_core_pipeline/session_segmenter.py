@@ -9,6 +9,8 @@ It never asks "is this a pull-up?". It asks four generic questions of a pose str
      ... or, unloaded but with the LEGS moving periodically in place and a cleaner rhythm (squats, lunges)
   4. Debounce with hysteresis (enter strict, leave lenient, bridge pauses) -> set start / end.
 Then inside each set: count reps, and report ROM, tempo and fatigue without any exercise rules.
+Finally each set is named (exercise_classifier.py: kNN on the 4-angle rep patterns + posture context against a synthetic reference
+bank; --no-classify to skip, --bank to point at another bank). The segmentation itself never uses the exercise name.
 
 Usage
   python session_segmenter.py session.mov --out sess_out              # runs pose at 10 fps, then segments
@@ -578,8 +580,9 @@ def segment(kp, sc, fps, cfg=None):
         for n, r in enumerate(s["reps"], 1):
             r["rep"] = n
     health = track_health(kp, sc, fps, fps_a, torso, cfg)
+    step_a = max(1, int(round(fps / cfg.analysis_fps)))
     return dict(sets=final, rows=rows, rows_slow=rows_slow, Pf=Pf, valid=valid, fps=fps_a, torso_px=torso, cfg=asdict(cfg),
-                health=health, rejected=log)
+                health=health, rejected=log, sc=np.asarray(sc)[::step_a])
 
 
 def track_health(kp, sc, fps, fps_a, torso, cfg):
@@ -1001,6 +1004,9 @@ def main():
     ap.add_argument("--height", type=float, help="athlete height in m (optional: only to express torques in N*m)")
     ap.add_argument("--no-slow-scale", action="store_true", help="skip the second pass that finds slow tempos (3-9 s per rep)")
     ap.add_argument("--no-support-gate", action="store_true", help="count in-place periodic motion even if unloaded (arm swings too)")
+    ap.add_argument("--no-classify", action="store_true", help="skip naming the exercise of each set")
+    ap.add_argument("--bank", help="reference bank for the exercise classifier (default: reference_bank.npz next to this script, "
+                                   "or ../4_synthetic/bank/reference_bank.npz)")
     ap.add_argument("--no-free-legs", action="store_true", help="do not count unloaded leg movement (squats, lunges) as sets")
     a = ap.parse_args()
     out = Path(a.out)
@@ -1047,6 +1053,16 @@ def main():
                 tp.analyse(res, s_)
                 if "notation" in s_.get("tempo", {}):
                     tp.plot(s_, res["fps"], out / f"tempo_set{s_['summary']['set']}.png")
+    if not a.no_classify and res["sets"]:
+        try:
+            import exercise_classifier as xc
+        except ImportError:
+            print("exercise_classifier.py not found next to session_segmenter.py - skipping the exercise classification (or pass --no-classify)")
+            xc = None
+        bank = xc.load_bank(a.bank) if xc else None
+        if bank is not None:
+            for s_ in res["sets"]:
+                s_["exercise"] = xc.classify_set(res, s_, bank)
     if a.tension and res["sets"]:
         try:
             import physics as ph
@@ -1092,6 +1108,15 @@ def main():
         print(f"  set {m['set']}: {m['start_s']:.1f}-{m['end_s']:.1f}s  {m['reps']} reps ({m['short_reps']} short)  "
               f"~{(s.get('tempo') or {}).get('period_s') or m['median_rep_s']}s/rep  joint={m['primary_joint']}  ROM fade {m['rom_fade_pct']}%  "
               f"speed loss {m['speed_loss_pct']}%")
+        X_ = s.get("exercise")
+        if X_ and X_.get("exercise"):
+            ru_ = X_.get("runner_up")
+            print(f"      exercise: {X_['name']} ({X_['confidence']} confidence, {X_['vote_share']:.0%} of votes, closest template '{X_['closest_variant']}', "
+                  f"view {X_['view']['type']})" + (f"; runner-up {ru_['exercise']} {ru_['vote_share']:.0%}" if ru_ and ru_["vote_share"] >= 0.2 else ""))
+            if X_["note"] and not X_["note"].startswith("provisional"):
+                print(f"        note: {X_['note']}")
+        elif X_:
+            print(f"      exercise: not classified ({X_.get('note')})")
         for k_, d_ in sorted(s.get("tension", {}).get("groups", {}).items(), key=lambda kv: -kv[1]["load_share_pct"])[:3]:
             print(f"      {d_['muscles'].split(' (')[0]:22s} {d_['load_share_pct']:5.1f}% of load, tension {d_['tension_s']:5.1f}s "
                   f"(high {d_['high_s']}s)")
