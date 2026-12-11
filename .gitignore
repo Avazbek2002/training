@@ -2,6 +2,8 @@ __pycache__/
 *.pyc
 *.bak*
 *.npz
+!4_synthetic/bank/reference_bank.npz
+!4_synthetic/animations/**/*.npy
 *.mp4
 *.mov
 *.MOV
