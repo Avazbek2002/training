@@ -3,7 +3,7 @@
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; ROOT="$(dirname "$HERE")"
 # Some tests start sibling scripts by bare file name, so run them in a scratch folder where every source file is linked flat.
 PY="${PYTHON:-python}"; W="$(mktemp -d)"; cd "$W" || exit 1
-for f in "$ROOT"/1_core_pipeline/*.py "$ROOT"/2_lift3d/*.py "$ROOT"/3_utilities/*.py "$HERE"/test_*.py; do cp "$f" .; done
+for f in "$ROOT"/1_core_pipeline/*.py "$ROOT"/2_lift3d/*.py "$ROOT"/3_utilities/*.py "$ROOT"/4_synthetic/*.py "$HERE"/test_*.py; do cp "$f" .; done
 if [[ $# -gt 0 ]]; then TESTS=("$@"); else TESTS=($(cd "$HERE" && ls test_*.py | sed 's/\.py$//')); fi
 pass=0; fail=()
 for t in "${TESTS[@]}"; do

@@ -1,0 +1,76 @@
+{
+ "exercise": "pistol",
+ "variant": "half",
+ "source": "joints_half_3reps.npy",
+ "fps": 30,
+ "frames": 766,
+ "reps": 5,
+ "rep_start_frames": [
+  60,
+  189,
+  318,
+  447,
+  576
+ ],
+ "rep_end_frames": [
+  189,
+  318,
+  447,
+  576,
+  705
+ ],
+ "azimuths_deg": [
+  0.0,
+  45.0,
+  90.0,
+  135.0,
+  180.0,
+  225.0,
+  270.0,
+  315.0
+ ],
+ "camera": {
+  "elevation_deg": 0.0,
+  "distance_m": 4.0,
+  "focal_px": 1500.0,
+  "image_size": [
+   1080,
+   1920
+  ],
+  "centre_xyz_m": [
+   -0.1,
+   -0.331,
+   0.847
+  ],
+  "convention": "azimuth 0 = in front, 90 = athlete's left, 180 = behind, 270 = athlete's right; athlete faces -Y; pixels x right, y down"
+ },
+ "joint_names": [
+  "nose",
+  "left_eye",
+  "right_eye",
+  "left_ear",
+  "right_ear",
+  "left_shoulder",
+  "right_shoulder",
+  "left_elbow",
+  "right_elbow",
+  "left_wrist",
+  "right_wrist",
+  "left_hip",
+  "right_hip",
+  "left_knee",
+  "right_knee",
+  "left_ankle",
+  "right_ankle"
+ ],
+ "checks": {
+  "template_rep": 1,
+  "rep_frames": 129,
+  "max_diff_between_source_reps_m": [
+   3.5762786865234375e-07,
+   0.0,
+   4.172325134277344e-07
+  ],
+  "seam_gap_m": 1.1920928955078125e-07
+ }
+}

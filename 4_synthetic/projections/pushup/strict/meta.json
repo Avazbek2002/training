@@ -1,0 +1,76 @@
+{
+ "exercise": "pushup",
+ "variant": "strict",
+ "source": "joints_strict_3reps.npy",
+ "fps": 30,
+ "frames": 571,
+ "reps": 5,
+ "rep_start_frames": [
+  60,
+  150,
+  240,
+  330,
+  420
+ ],
+ "rep_end_frames": [
+  150,
+  240,
+  330,
+  420,
+  510
+ ],
+ "azimuths_deg": [
+  0.0,
+  45.0,
+  90.0,
+  135.0,
+  180.0,
+  225.0,
+  270.0,
+  315.0
+ ],
+ "camera": {
+  "elevation_deg": 0.0,
+  "distance_m": 4.0,
+  "focal_px": 1500.0,
+  "image_size": [
+   1080,
+   1920
+  ],
+  "centre_xyz_m": [
+   0.0,
+   0.299,
+   0.34
+  ],
+  "convention": "azimuth 0 = in front, 90 = athlete's left, 180 = behind, 270 = athlete's right; athlete faces -Y; pixels x right, y down"
+ },
+ "joint_names": [
+  "nose",
+  "left_eye",
+  "right_eye",
+  "left_ear",
+  "right_ear",
+  "left_shoulder",
+  "right_shoulder",
+  "left_elbow",
+  "right_elbow",
+  "left_wrist",
+  "right_wrist",
+  "left_hip",
+  "right_hip",
+  "left_knee",
+  "right_knee",
+  "left_ankle",
+  "right_ankle"
+ ],
+ "checks": {
+  "template_rep": 1,
+  "rep_frames": 90,
+  "max_diff_between_source_reps_m": [
+   2.980232238769531e-07,
+   0.0,
+   2.7567148208618164e-07
+  ],
+  "seam_gap_m": 0.0
+ }
+}
