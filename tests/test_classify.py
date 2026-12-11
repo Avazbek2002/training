@@ -51,4 +51,7 @@ assert res["sets"] and xc.classify_set(res, res["sets"][0], bank)["exercise"] ==
 # 4) too few reps: says why instead of guessing
 s_ = {"reps": [{"start_s": 1.0, "end_s": 2.0, "peak_s": 1.5}]}
 assert xc.classify_set(res, s_, bank)["exercise"] is None
+# 5) caption helper: '' without a label, ? for medium, ?? for low confidence
+X = lambda c: {"exercise": {"exercise": "squat", "name": "squat", "confidence": c}}
+assert ss._ex_label({}) == "" and ss._ex_label(X("high")) == " - squat" and ss._ex_label(X("medium")) == " - squat ?" and ss._ex_label(X("low"), ", ") == ", squat ??"
 print("classify tests pass")

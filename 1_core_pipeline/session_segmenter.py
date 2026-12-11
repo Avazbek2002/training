@@ -604,6 +604,14 @@ def track_health(kp, sc, fps, fps_a, torso, cfg):
     return dict(hip=hip, conf=conf, jumps=ev)
 
 
+def _ex_label(s, sep=" - "):
+    """exercise name for captions ('' if not classified); a trailing ? marks a medium or low confidence"""
+    X = s.get("exercise") or {}
+    if not X.get("exercise"):
+        return ""
+    return sep + X["name"] + ("" if X["confidence"] == "high" else " ?" if X["confidence"] == "medium" else " ??")
+
+
 def plot(res, path, title=""):
     import matplotlib
     matplotlib.use("Agg")
@@ -634,7 +642,7 @@ def plot(res, path, title=""):
     for s in res["sets"]:
         m = s["summary"]
         ax[2].axvspan(m["start_s"], m["end_s"], color="tab:green", alpha=.2)
-        ax[2].text((m["start_s"] + m["end_s"]) / 2, ax[2].get_ylim()[1], f"set {m['set']}: {m['reps']} reps",
+        ax[2].text((m["start_s"] + m["end_s"]) / 2, ax[2].get_ylim()[1], f"set {m['set']}: {m['reps']} reps" + _ex_label(s),
                    ha="center", va="top", fontsize=9)
         for r in s["reps"]:
             ax[2].axvline(r["peak_s"], c="tab:red", lw=.8, alpha=.7)
@@ -711,7 +719,7 @@ def plot_angles(res, path_prefix):
     axs[0].legend(loc="upper right", ncol=3, fontsize=8)
     for s_ in res["sets"]:
         m = s_["summary"]
-        axs[0].text((m["start_s"] + m["end_s"]) / 2, 185, f"set {m['set']}: {m['reps']} reps", ha="center", va="top", fontsize=9)
+        axs[0].text((m["start_s"] + m["end_s"]) / 2, 185, f"set {m['set']}: {m['reps']} reps" + _ex_label(s_), ha="center", va="top", fontsize=9)
     axs[-1].set_xlabel("time (s)")
     fig.suptitle("joint angles over the session (shaded = detected sets, red lines = rep peaks)")
     fig.tight_layout()
@@ -734,7 +742,7 @@ def plot_angles(res, path_prefix):
             axs[0].text(r["peak_s"], 186, str(r["rep"]) + ("s" if r["short"] else ""), ha="center", va="top", fontsize=8)
         axs[0].legend(loc="lower right", ncol=3, fontsize=8)
         axs[-1].set_xlabel("time (s)")
-        fig.suptitle(f"set {m['set']}: {m['reps']} reps"
+        fig.suptitle(f"set {m['set']}: {m['reps']} reps" + _ex_label(s_, ", ")
                      + (f"   (* = primary joint: {m['primary_joint']};  red = short rep)" if m.get("primary_joint") else ""))
         fig.tight_layout()
         fig.savefig(f"{prefix}angles_set{m['set']}.png", dpi=110)
@@ -798,7 +806,7 @@ def render_overlay(video, crop, stride, kp, sc, fps, res, out_path, conf=0.3, mo
         lines = []
         if cur:
             done = sum(r["end_s"] <= now for r in cur["reps"])
-            lines.append((f"SET {cur['summary']['set']}   REP {done}/{cur['summary']['reps']}", (120, 230, 120)))
+            lines.append((f"SET {cur['summary']['set']}   REP {done}/{cur['summary']['reps']}" + _ex_label(cur, "   "), (120, 230, 120)))
         else:
             lines.append(("REST", (200, 200, 200)))
         vals = []
