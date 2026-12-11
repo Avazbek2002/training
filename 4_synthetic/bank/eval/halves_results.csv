@@ -1,0 +1,33 @@
+split,variant,accuracy,balanced_accuracy
+grouped CV,"V0 raw curves, max of halves  (as proposed)",0.913,0.91
+grouped CV,"V1 gated curves, max",0.913,0.911
+grouped CV,"V2 gated, both-active only, max",0.921,0.918
+grouped CV,"V3 gated, both-active only, ROM-weighted mean",0.883,0.878
+grouped CV,"V4 gated, mean of halves (no max)",0.9,0.897
+grouped CV,V0 + context (50/50),0.997,0.997
+grouped CV,upper only (both-active),0.832,0.822
+grouped CV,lower only (both-active),0.439,0.466
+leave-variant-out,"V0 raw curves, max of halves  (as proposed)",0.597,0.592
+leave-variant-out,"V1 gated curves, max",0.579,0.577
+leave-variant-out,"V2 gated, both-active only, max",0.593,0.591
+leave-variant-out,"V3 gated, both-active only, ROM-weighted mean",0.59,0.588
+leave-variant-out,"V4 gated, mean of halves (no max)",0.542,0.541
+leave-variant-out,V0 + context (50/50),0.892,0.891
+leave-variant-out,upper only (both-active),0.479,0.47
+leave-variant-out,lower only (both-active),0.209,0.22
+unseen azimuths,"V0 raw curves, max of halves  (as proposed)",0.691,0.697
+unseen azimuths,"V1 gated curves, max",0.653,0.662
+unseen azimuths,"V2 gated, both-active only, max",0.698,0.705
+unseen azimuths,"V3 gated, both-active only, ROM-weighted mean",0.658,0.662
+unseen azimuths,"V4 gated, mean of halves (no max)",0.729,0.739
+unseen azimuths,V0 + context (50/50),0.854,0.86
+unseen azimuths,upper only (both-active),0.645,0.648
+unseen azimuths,lower only (both-active),0.361,0.381
+both,"V0 raw curves, max of halves  (as proposed)",0.428,0.44
+both,"V1 gated curves, max",0.396,0.406
+both,"V2 gated, both-active only, max",0.431,0.444
+both,"V3 gated, both-active only, ROM-weighted mean",0.433,0.447
+both,"V4 gated, mean of halves (no max)",0.408,0.419
+both,V0 + context (50/50),0.746,0.749
+both,upper only (both-active),0.351,0.358
+both,lower only (both-active),0.151,0.157

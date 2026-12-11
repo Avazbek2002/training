@@ -15,6 +15,7 @@ Every animation variant is varied, projected to 2D and turned into one phase-nor
 Signature of a rep (all from the 2D angles of elbow, shoulder, hip, knee, as the real pipeline computes them):
   shape   (4,64)  per-joint min-max curve over one rep, rotated so the dominant joint's top is at phase 0 (soft-gated
                   by range of motion, so a joint that barely moves does not contribute noise)
+  raw     (4,64)  the same curves min-max normalised without the gate (used by halves_knn.py)
   part    (4)     share of the total range of motion per joint
   harm    (4,2)   2nd and 3rd harmonic / 1st harmonic of each curve
   lag     (4,2)   cos/sin of each joint's phase lag behind the dominant joint, weighted by its ROM share
@@ -146,7 +147,8 @@ def signature(ang):
     harm = np.stack([np.minimum(np.abs(F[:, 2]) / m1, 3), np.minimum(np.abs(F[:, 3]) / m1, 3)], 1) * gate
     rel = np.angle(F[:, 1]) - np.angle(F[dom, 1])
     lag = np.stack([np.cos(rel), np.sin(rel)], 1) * part[:, None]
-    return {"shape": shape.astype(np.float32), "part": part.astype(np.float32), "harm": harm.astype(np.float32),
+    raw = (ra - mn) / np.maximum(mx - mn, 1e-6)                  # plain per-joint min-max curve, no range-of-motion gate
+    return {"shape": shape.astype(np.float32), "raw": raw.astype(np.float32), "part": part.astype(np.float32), "harm": harm.astype(np.float32),
             "lag": lag.astype(np.float32), "rom_abs": (rom / 180).astype(np.float32),
             "level": (r.mean(1) / 180).astype(np.float32)}
 
@@ -204,7 +206,7 @@ def build(args):
         files = [f for f in files if f.parent.name in args.only]
     if not files:
         sys.exit(f"no animations under {args.anim}")
-    blocks = {k: [] for k in ("shape", "part", "harm", "lag", "rom_abs", "level", "ctx")}
+    blocks = {k: [] for k in ("shape", "raw", "part", "harm", "lag", "rom_abs", "level", "ctx")}
     lab = {k: [] for k in ("exercise", "variant", "az_nominal", "az", "el", "dist", "set", "rep", "tempo", "amp", "g", "noise", "sw", "side", "frames")}
     t0 = time.time()
     for vi, f in enumerate(files):

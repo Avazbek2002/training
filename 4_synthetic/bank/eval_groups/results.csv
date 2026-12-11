@@ -1,0 +1,21 @@
+split,distance,accuracy,balanced_accuracy
+grouped CV,upper body only (elbow+shoulder),0.797,0.79
+grouped CV,lower body only (hip+knee),0.699,0.707
+grouped CV,upper + lower (pattern only),0.809,0.811
+grouped CV,upper + lower + context,0.947,0.952
+grouped CV,context only,0.977,0.977
+leave-variant-out,upper body only (elbow+shoulder),0.461,0.456
+leave-variant-out,lower body only (hip+knee),0.339,0.343
+leave-variant-out,upper + lower (pattern only),0.465,0.474
+leave-variant-out,upper + lower + context,0.7,0.712
+leave-variant-out,context only,0.936,0.934
+unseen azimuths,upper body only (elbow+shoulder),0.658,0.665
+unseen azimuths,lower body only (hip+knee),0.579,0.595
+unseen azimuths,upper + lower (pattern only),0.705,0.715
+unseen azimuths,upper + lower + context,0.869,0.881
+unseen azimuths,context only,0.885,0.877
+both,upper body only (elbow+shoulder),0.369,0.381
+both,lower body only (hip+knee),0.27,0.276
+both,upper + lower (pattern only),0.402,0.415
+both,upper + lower + context,0.643,0.658
+both,context only,0.845,0.836

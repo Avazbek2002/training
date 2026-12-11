@@ -46,3 +46,12 @@ What it shows (synthetic templates, 7 exercises, so read it as a design check, n
 - Strict pull-up is confused with handstand push-up when only the four angles are used (same elbow/shoulder pattern, straight body);
   trunk orientation and hand height separate them.
 - The equal block weighting is untuned; do not tune it on these templates (circular). Use real labelled sets for that.
+
+## Upper/lower-body pattern kNN (`halves_knn.py`)
+
+Separate shape distance for upper (elbow, shoulder) and lower (hip, knee) curves, absolute angles ignored, combined by the max of the
+two similarities. `python 4_synthetic/halves_knn.py` compares that rule with variants (gated curves, both-halves-active rule,
+ROM-weighted mean, plain mean, upper/lower only, and a 50/50 blend with the context features); results in `bank/eval/halves_report.md`.
+Findings on the synthetic bank: max-of-halves holds up better than the 4-joint pattern vector when a variant changes only one half
+(squat held-out recall 0.80 vs 0.38), but strict pull-up, handstand push-up and push-up share one upper-body pattern with static legs,
+so they are only separated once context is added.

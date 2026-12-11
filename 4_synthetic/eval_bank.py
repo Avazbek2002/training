@@ -21,7 +21,7 @@ from pathlib import Path
 import numpy as np
 
 HERE = Path(__file__).resolve().parent
-BLOCKS = ("shape", "part", "harm", "lag", "rom_abs", "level", "ctx")
+BLOCKS = ("shape", "raw", "part", "harm", "lag", "rom_abs", "level", "ctx")
 CONFIGS = {
     "absolute only (rom+level)": {"rom_abs": 1, "level": 1},
     "shape only": {"shape": 1},
