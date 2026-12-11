@@ -12,3 +12,4 @@ run_all.log
 *.blend1
 4_synthetic/projections/*/*/kp2d.npy
 4_synthetic/projections/*/*/joints3d.npy
+4_synthetic/bank/bank.npz

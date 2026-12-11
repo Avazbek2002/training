@@ -28,3 +28,21 @@ Output goes to `4_synthetic/projections/<exercise>/<variant>/`:
 
 Camera: azimuth 0 = in front, 90 = athlete's left side, 180 = behind, 270 = athlete's right side; 4 m away, 1500 px focal
 length, 1080x1920 frame, no lens distortion, no occlusion (a hidden limb is still projected).
+
+## kNN bank (`make_bank.py`, `eval_bank.py`)
+
+`python 4_synthetic/make_bank.py` varies every animation (body height, limb ratios, range of motion, tempo and non-uniform tempo,
+camera azimuth/elevation/distance, keypoint noise, random cut point of the rep), projects it to 2D and writes one signature per rep:
+the phase-normalised 4-angle shape, ROM share, harmonics, cross-joint lags, absolute levels and image-plane context
+(trunk verticality, hand height, ankle height). Default 15 variants x 8 azimuths x 10 sets x 5 reps = 6000 reps (19 s), deterministic per `--seed`.
+`bank/bank.npz` is regenerated, not committed; `bank/meta.json` and `bank/eval/` are.
+
+`python 4_synthetic/eval_bank.py` runs a kNN (k=5) over feature sets and four splits (test reps never share a set with training reps):
+grouped CV, leave-one-variant-out, unseen azimuths, and both. See `bank/eval/report.md`, `confusion.png`, `azimuth_heatmap.png`.
+
+What it shows (synthetic templates, 7 exercises, so read it as a design check, not a performance claim):
+- Within-distribution accuracy is high for every feature set (93-99 %); it says little.
+- On a held-out variant or unseen azimuths the pure pattern features fall to about 50-60 %, and absolute levels do better than shape.
+- Strict pull-up is confused with handstand push-up when only the four angles are used (same elbow/shoulder pattern, straight body);
+  trunk orientation and hand height separate them.
+- The equal block weighting is untuned; do not tune it on these templates (circular). Use real labelled sets for that.

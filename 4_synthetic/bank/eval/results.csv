@@ -1,0 +1,33 @@
+split,features,accuracy,balanced_accuracy,tested_reps
+grouped CV,absolute only (rom+level),0.979,0.978,6000
+grouped CV,shape only,0.869,0.869,6000
+grouped CV,shape + participation,0.953,0.951,6000
+grouped CV,shape + part + harm + lag,0.931,0.928,6000
+grouped CV,everything incl. absolute,0.981,0.98,6000
+grouped CV,context only,0.985,0.985,6000
+grouped CV,pattern + context,0.958,0.956,6000
+grouped CV,absolute + context,0.985,0.985,6000
+leave-variant-out,absolute only (rom+level),0.781,0.771,6000
+leave-variant-out,shape only,0.505,0.507,6000
+leave-variant-out,shape + participation,0.579,0.574,6000
+leave-variant-out,shape + part + harm + lag,0.564,0.557,6000
+leave-variant-out,everything incl. absolute,0.735,0.74,6000
+leave-variant-out,context only,0.971,0.971,6000
+leave-variant-out,pattern + context,0.646,0.642,6000
+leave-variant-out,absolute + context,0.807,0.795,6000
+unseen azimuths,absolute only (rom+level),0.868,0.867,6000
+unseen azimuths,shape only,0.723,0.731,6000
+unseen azimuths,shape + participation,0.764,0.762,6000
+unseen azimuths,shape + part + harm + lag,0.738,0.735,6000
+unseen azimuths,everything incl. absolute,0.886,0.885,6000
+unseen azimuths,context only,0.977,0.978,6000
+unseen azimuths,pattern + context,0.872,0.871,6000
+unseen azimuths,absolute + context,0.923,0.922,6000
+both,absolute only (rom+level),0.662,0.653,6000
+both,shape only,0.383,0.394,6000
+both,shape + participation,0.438,0.441,6000
+both,shape + part + harm + lag,0.422,0.423,6000
+both,everything incl. absolute,0.623,0.624,6000
+both,context only,0.959,0.96,6000
+both,pattern + context,0.598,0.595,6000
+both,absolute + context,0.768,0.761,6000

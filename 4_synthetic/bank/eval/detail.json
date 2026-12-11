@@ -1,0 +1,86 @@
+{
+ "grouped CV": {
+  "per_class": {
+   "archer_pullup": 0.987,
+   "handstand_pushup": 0.979,
+   "muscleup": 1.0,
+   "pistol": 0.841,
+   "pullup": 0.943,
+   "pushup": 0.98,
+   "squat": 0.965
+  },
+  "per_azimuth": {
+   "0": 0.925,
+   "45": 0.96,
+   "90": 0.957,
+   "135": 0.94,
+   "180": 0.961,
+   "225": 0.987,
+   "270": 0.976,
+   "315": 0.96
+  }
+ },
+ "leave-variant-out": {
+  "per_class": {
+   "archer_pullup": 0.701,
+   "handstand_pushup": 0.961,
+   "muscleup": 0.971,
+   "pistol": 0.435,
+   "pullup": 0.145,
+   "pushup": 0.89,
+   "squat": 0.393
+  },
+  "per_azimuth": {
+   "0": 0.685,
+   "45": 0.632,
+   "90": 0.54,
+   "135": 0.592,
+   "180": 0.759,
+   "225": 0.691,
+   "270": 0.683,
+   "315": 0.588
+  }
+ },
+ "unseen azimuths": {
+  "per_class": {
+   "archer_pullup": 0.886,
+   "handstand_pushup": 0.945,
+   "muscleup": 0.96,
+   "pistol": 0.629,
+   "pullup": 0.828,
+   "pushup": 0.929,
+   "squat": 0.919
+  },
+  "per_azimuth": {
+   "0": 0.811,
+   "45": 0.851,
+   "90": 0.968,
+   "135": 0.789,
+   "180": 0.929,
+   "225": 0.876,
+   "270": 0.959,
+   "315": 0.791
+  }
+ },
+ "both": {
+  "per_class": {
+   "archer_pullup": 0.636,
+   "handstand_pushup": 0.919,
+   "muscleup": 0.907,
+   "pistol": 0.45,
+   "pullup": 0.089,
+   "pushup": 0.664,
+   "squat": 0.5
+  },
+  "per_azimuth": {
+   "0": 0.684,
+   "45": 0.453,
+   "90": 0.776,
+   "135": 0.407,
+   "180": 0.729,
+   "225": 0.493,
+   "270": 0.796,
+   "315": 0.443
+  }
+ }
+}
