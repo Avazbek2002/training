@@ -74,6 +74,13 @@ one-sided, so this is optimistic). In the segmenter, set detection falls back to
 periodic (`Cfg.per_arm`; no effect on any synthetic case so far, because loosening the drift limit was enough), and the primary angle
 follows the moving side when one arm moves less than 60 % of the other.
 
+## PCA embedding experiment (`embed_pca.py`)
+
+`python 4_synthetic/embed_pca.py [--real out/keypoints.npz]` projects the bank to 2D with PCA (pattern only, context only, both) and
+draws `bank/eval/pca_embedding.png` (+ `pca_report.md`): by exercise, and the combined embedding by camera view. A 5-NN in the 2D
+embedding scores 0.84 / 0.89 / 0.91 against 0.99 / 0.99 / 1.00 in the full space, so the picture shows the main structure and
+throws away the fine separation. With `--real`, the peak-to-peak cycles of real sets are projected onto the combined embedding.
+
 ## Upper/lower-body pattern kNN (`halves_knn.py`)
 
 Separate shape distance for upper (elbow, shoulder) and lower (hip, knee) curves, absolute angles ignored, combined by the max of the
