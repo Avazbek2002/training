@@ -16,6 +16,8 @@ Usage
   python session_segmenter.py session.mov --out sess_out              # runs pose at 10 fps, then segments
   python session_segmenter.py --keypoints sess_out/keypoints.npz --out sess_out2   # reuse a pose run
   python session_segmenter.py session.mov --out o --no-support-gate    # count ANY periodic in-place motion, arm swings too
+  python session_segmenter.py --keypoints o/keypoints.npz --athlete 2 --out o2   # several people in frame: pick person 2 of the printed table
+                                                                      (--athlete-at x,y,t points at the athlete; --reid-weights adds an OSNet ReID model)
   (squats and lunges are counted by default; --no-free-legs switches that off)
 
 Outputs (in --out): sets.json, timeline.png (detection diagnostics), angles_timeline.png + angles_set<N>.png (4 hinge angles and
@@ -983,6 +985,48 @@ def select_athlete(cands, fps, conf=0.3, win_s=2.0, switch_ratio=1.5, hold_s=1.5
 _TRACK_INFO = dict(people_max=-1, switches_s=[])          # filled by pose_from_video, saved in keypoints.npz
 
 
+def cfg_from_args(a):
+    return Cfg(conf=a.conf, window_s=a.window, max_period_s=a.max_period, exit_s=a.exit_s, min_reps=a.min_reps,
+               require_support=not a.no_support_gate, free_lower=not a.no_free_legs, slow_scale=not a.no_slow_scale)
+
+
+def pick_athlete(a, out, cands, meta, frame_source, desc_cache=None):
+    """Identities over the whole recording -> the athlete's keypoints. Prints the person table (who was there, for how long, how many sets
+    each one did) and saves thumbnails, so a wrong default is fixed with --athlete N (no new pose run) instead of guessed per frame."""
+    import athlete_identity as ai
+    emb = ai.make_embedder(a.reid, a.reid_weights) if frame_source is not None else None
+    at = tuple(float(v) for v in a.athlete_at.split(",")) if a.athlete_at else None
+    if at is not None and len(at) != 3:
+        sys.exit("--athlete-at needs x,y,t (fractions of the frame width and height, then seconds), e.g. 0.15,0.6,5")
+    ident = ai.identify(cands, meta["fps"], meta["W"], meta["H"], frame_source=frame_source, embedder=emb,
+                        cache=desc_cache or (out / "descriptors.npz"))
+    ids = ident.choose(a.athlete, at)
+    kp, sc, tid = ident.stream(ids)
+    extra = {}
+    qcfg = replace(cfg_from_args(a), slow_scale=False)
+    for c in ident.clusters[:8]:
+        if c["present_s"] < 20 and c["id"] not in ids:
+            continue
+        try:
+            k_, s_, _ = ident.stream([c["id"]])
+            r_ = segment(k_, s_, meta["fps"], qcfg)
+            extra[c["id"]] = f"sets {len(r_['sets'])}, reps {sum(x['summary']['reps'] for x in r_['sets'])}"
+        except Exception as e:                                   # the table is a convenience, never a reason to stop
+            extra[c["id"]] = f"(sets: n/a, {type(e).__name__})"
+    print("people found (> = the athlete being analysed):")
+    print(ident.table(extra, ids))
+    print(ident.similarity_report())
+    try:
+        th = ident.save_thumbs(out / "persons")
+        ident.plot_similarity(out / "identity_similarity.png")
+        json.dump(ident.to_json(ids), open(out / "identities.json", "w"), indent=1)
+        if th:
+            print(f"thumbnails of every person in {out / 'persons'}; to follow someone else: --keypoints {out / 'keypoints.npz'} --athlete N")
+    except Exception as e:
+        print(f"(identity thumbnails/plot skipped: {e})")
+    return kp, sc, ident, ids
+
+
 def pose_from_video(a, out):
     from types import SimpleNamespace
     import hspu_pipeline as hp
@@ -1010,11 +1054,18 @@ def pose_from_video(a, out):
             cands.append([] if r is None else [(np.asarray(k, np.float32), np.asarray(s_, np.float32)) for k, s_ in r["All"]])
             if t % 50 == 0:
                 print(f"  pose: frame {t} ({len(cands[-1])} people)", flush=True)
-        kp, sc, info = select_athlete(cands, fps, a.conf)
         npeople = np.array([len(c) for c in cands])
-        _TRACK_INFO.update(people_max=int(npeople.max()) if len(npeople) else 0, switches_s=[float(x) for x in info["switches_s"]])
-        print(f"athlete tracking: {info['n_tracks']} tracks, max {npeople.max()} people in a frame, "
-              f"{len(info['switches_s'])} switches" + (f" at {', '.join(f'{x:.1f}s' for x in info['switches_s'][:8])}" if info["switches_s"] else ""))
+        import athlete_identity as ai
+        ai.save_candidates(out / "candidates.npz", cands, fps, ref.shape[1], ref.shape[0], crop, stride)    # everybody, for re-choosing later
+        if a.athlete_mode == "identity":
+            meta = dict(fps=fps, W=ref.shape[1], H=ref.shape[0], crop=crop, stride=stride)
+            kp, sc, ident_, ids_ = pick_athlete(a, out, cands, meta, lambda need: ai.video_frames(video, crop, stride, need))
+            _TRACK_INFO.update(people_max=int(npeople.max()) if len(npeople) else 0, switches_s=[])
+        else:
+            kp, sc, info = select_athlete(cands, fps, a.conf)
+            _TRACK_INFO.update(people_max=int(npeople.max()) if len(npeople) else 0, switches_s=[float(x) for x in info["switches_s"]])
+            print(f"athlete tracking: {info['n_tracks']} tracks, max {npeople.max()} people in a frame, "
+                  f"{len(info['switches_s'])} switches" + (f" at {', '.join(f'{x:.1f}s' for x in info['switches_s'][:8])}" if info["switches_s"] else ""))
     np.savez(out / "keypoints.npz", kp=kp, sc=sc, fps=fps, W=ref.shape[1], H=ref.shape[0], crop=np.array(crop),
              people_max=_TRACK_INFO["people_max"], switches_s=np.array(_TRACK_INFO["switches_s"], float),
              tilt=0.0, backend=name)
@@ -1053,6 +1104,17 @@ def main():
     ap.add_argument("--bank", help="reference bank for the exercise classifier (default: reference_bank.npz next to this script, "
                                    "or ../4_synthetic/bank/reference_bank.npz)")
     ap.add_argument("--no-free-legs", action="store_true", help="do not count unloaded leg movement (squats, lunges) as sets")
+    ap.add_argument("--athlete-mode", default="identity", choices=["identity", "activity"],
+                    help="identity: find every person's identity over the whole recording and follow ONE of them (default); "
+                         "activity: old behaviour, follow whoever moves most at each moment")
+    ap.add_argument("--athlete", default="auto",
+                    help="which person is the athlete: auto = present longest, or a number from the printed person table, or a list 1,3 "
+                         "(with --keypoints: re-choose from the cached candidates, no new pose run)")
+    ap.add_argument("--athlete-at", help="x,y,t = the athlete is the person at this point of the frame (x, y as fractions 0-1 of width and "
+                                         "height) at t seconds, e.g. 0.15,0.6,5")
+    ap.add_argument("--reid", default="auto", choices=["auto", "off", "osnet"],
+                    help="appearance model for the identities: auto = OSNet if --reid-weights is given, else colour histograms only")
+    ap.add_argument("--reid-weights", help="OSNet weights (.pt/.pth with torchreid installed, or .onnx), e.g. osnet_x1_0 trained on MSMT17")
     a = ap.parse_args()
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -1062,6 +1124,18 @@ def main():
         kp, sc, fps = d["kp"], d["sc"], float(d["fps"])
         if "people_max" in d.files:
             _TRACK_INFO.update(people_max=int(d["people_max"]), switches_s=[float(x) for x in d["switches_s"]])
+        cache_dir = Path(a.keypoints).resolve().parent
+        if a.athlete != "auto" or a.athlete_at:                       # choose another person from the cached candidates, no pose run
+            if not (cache_dir / "candidates.npz").exists():
+                sys.exit(f"no candidates.npz next to {a.keypoints}: the pose run did not keep every person. Re-run pose on the video "
+                         f"(default --athlete-mode identity saves them).")
+            import athlete_identity as ai
+            cands_, meta_ = ai.load_candidates(cache_dir / "candidates.npz")
+            kp, sc, ident_, ids_ = pick_athlete(a, out, cands_, meta_, None, desc_cache=cache_dir / "descriptors.npz")
+            fps = meta_["fps"]
+            _TRACK_INFO.update(people_max=max((len(c) for c in cands_), default=0), switches_s=[])
+            np.savez(out / "keypoints.npz", kp=kp, sc=sc, fps=fps, W=meta_["W"], H=meta_["H"], crop=np.array(meta_["crop"]),
+                     people_max=_TRACK_INFO["people_max"], switches_s=np.array([], float), tilt=0.0, backend=str(d["backend"]) if "backend" in d.files else "")
         ov = a.overlay_video or (a.video if a.video else None)
         if ov is None:
             for cand in (Path(a.keypoints).parent / "prepared.mp4", out / "prepared.mp4"):
@@ -1076,8 +1150,7 @@ def main():
         vinfo = (v_, crop_, stride_)
     else:
         sys.exit("give a video or --keypoints")
-    cfg = Cfg(conf=a.conf, window_s=a.window, max_period_s=a.max_period, exit_s=a.exit_s, min_reps=a.min_reps,
-              require_support=not a.no_support_gate, free_lower=not a.no_free_legs, slow_scale=not a.no_slow_scale)
+    cfg = cfg_from_args(a)
     res = segment(kp, sc, fps, cfg)
     jumps = res["health"]["jumps"]
     pm, sw = _TRACK_INFO["people_max"], _TRACK_INFO["switches_s"]

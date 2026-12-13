@@ -7,7 +7,9 @@ Off-the-shelf pretrained models only (no fine-tuning): 2D pose with RTMPose, opt
 1_core_pipeline/  video -> sets, reps, tempo, charts
     session_segmenter.py   main CLI: set start/end, rep count, tempo, joint-angle timeline (exercise-agnostic: loaded posture
                            + periodicity + hysteresis; squats/lunges via the leg path, --no-free-legs to switch off)
-    hspu_pipeline.py       pose extraction and athlete tracking (imported by the segmenter)
+    hspu_pipeline.py       pose extraction (imported by the segmenter)
+    athlete_identity.py    who is the athlete when several people are in frame: tracklets -> torso appearance (upright crop, colour histogram,
+                           optional OSNet ReID) -> identities with a "never together = different people" rule -> follow ONE person
     tempo.py               per-rep rise/hold/fall phases and notation
     exercise_classifier.py names the exercise of each set (kNN on 4 hinge angles + 5 segment orientations (angle vs vertical) + posture context + left/right asymmetry vs a synthetic bank;
                            --no-classify to skip, --bank to choose the bank). Provisional: the bank is not validated on real video
@@ -31,6 +33,18 @@ python 1_core_pipeline/session_segmenter.py video.mp4 --out out            # set
 bash run_all.sh                                                           # everything, for every video in test_vids/ (background, log in run_all.log)
 SETS=1 SIDE=right DRYRUN=1 bash run_all.sh                                # options are documented at the top of run_all.sh
 ```
+
+### Several people in frame: choose the athlete once
+The pose pass keeps every person (`candidates.npz`) and groups them into identities over the whole recording. The run prints a person table
+(time present, sets and reps of each person) and saves thumbnails in `out/persons/`. The default is the person present longest; if that is not you:
+```
+python 1_core_pipeline/session_segmenter.py --keypoints out/keypoints.npz --athlete 2 --out out2      # no new pose run
+python 1_core_pipeline/session_segmenter.py video.mp4 --athlete-at 0.15,0.6,5 --out out               # the person at x=15%, y=60% of the frame at 5 s
+python 1_core_pipeline/session_segmenter.py video.mp4 --reid-weights osnet_x1_0_msmt17.pt --out out    # add an OSNet ReID model to the colour histograms
+```
+`--reid-weights` takes an OSNet checkpoint (`.pt`/`.pth`, needs torchreid) or an `.onnx` export. Without it, identities use colour histograms of the shirt
+and thighs. `out/identity_similarity.png` shows whether appearance separates the people in your footage (same person vs different people);
+`--athlete-mode activity` is the old "whoever moves most" rule. A crossing ends a tracklet instead of guessing, so a second or so around a crossing can be a gap.
 
 ## Environments (what run_all.sh expects)
 * **Base python** (`PYBASE`): numpy, scipy, opencv, matplotlib, onnxruntime(-gpu), rtmlib, torch. Runs 2D pose, MotionAGFormer, the comparison.
