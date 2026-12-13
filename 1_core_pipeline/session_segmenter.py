@@ -63,6 +63,7 @@ class Cfg:
     amp_lo: float = 0.045
     split_groups: bool = True      # analyse upper and lower body separately (False = one PCA over all joints)
     max_drift: float = 1.0         # horizontal travel inside a window, torso units (walking is ~4)
+    max_drift_fixed: float = 2.5   # ... but with the hands fixed on a bar the body may swing sideways further (archer pull-ups travel ~1)
     hand_fixed: float = 0.20       # a wrist wanders < this (torso units) => "hands fixed"
     feet_off: float = 0.50         # lowest foot this far above the ground estimate => "feet off the ground"
     require_support: bool = True
@@ -187,7 +188,7 @@ def window_features(Pf, valid, fps, cfg):
                     # judge the legs: arms held in front swing along with the body and would blur the rep signal
                     unloaded = not (r["hand"] < cfg.hand_fixed)
                     r.update(group="lower", free=bool(unloaded and cfg.require_support), **{k: gl[k] for k in ("ac", "period", "var", "amp", "v")})
-        r["support"] = bool(r["vfrac"] >= 0.8 and r["drift"] <= cfg.max_drift
+        r["support"] = bool(r["vfrac"] >= 0.8 and r["drift"] <= _drift_limit(r, cfg)
                             and (not cfg.require_support or r["hand"] < cfg.hand_fixed or r["feet"] > cfg.feet_off or r.get("free", False)))
         # a free (squat-like) set may grow while the legs still move a little: the last rep is only half inside the last periodic window
         r["support_free"] = bool(cfg.free_lower and r["vfrac"] >= 0.8 and r["drift"] <= cfg.max_drift and "lower" in r["g"]
@@ -196,11 +197,16 @@ def window_features(Pf, valid, fps, cfg):
     return rows
 
 
+def _drift_limit(r, cfg):
+    """sideways travel allowed in a window: more when the hands stay fixed on a bar (an archer pull-up shifts the body ~1 torso length)"""
+    return cfg.max_drift_fixed if r["hand"] < cfg.hand_fixed else cfg.max_drift
+
+
 def _flags(rows, cfg, hi):
     ac, va, am = (cfg.ac_hi, cfg.var_hi, cfg.amp_hi) if hi else (cfg.ac_lo, cfg.var_lo, cfg.amp_lo)
     out = []
     for r in rows:
-        ok = r["vfrac"] >= 0.8 and r["ac"] >= ac and r["var"] >= va and r["amp"] >= am and r["drift"] <= cfg.max_drift
+        ok = r["vfrac"] >= 0.8 and r["ac"] >= ac and r["var"] >= va and r["amp"] >= am and r["drift"] <= _drift_limit(r, cfg)
         if ok and cfg.require_support:
             if r["hand"] < cfg.hand_fixed or r["feet"] > cfg.feet_off:
                 pass                                                   # loaded: the normal thresholds
