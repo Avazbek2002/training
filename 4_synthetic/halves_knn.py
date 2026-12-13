@@ -86,9 +86,15 @@ def main():
     wU, wL = np.minimum(romU[:, None], romU[None, :]), np.minimum(romL[:, None], romL[None, :])
     with np.errstate(invalid="ignore", divide="ignore"):
         s3 = np.nan_to_num((wU * sU2 + wL * sL2) / (wU * bothU + wL * bothL + 1e-6)).astype(np.float32)
-    C = d["ctx"].astype(np.float32); C = (C - C.mean(0)) / (C.std(0) + 1e-6)
-    cn = (C ** 2).sum(1)
-    s_ctx = np.clip(1 - np.sqrt(np.maximum(cn[:, None] + cn[None] - 2 * C @ C.T, 0) / C.shape[1]) / 1.5, 0, 1).astype(np.float32)
+    def ctx_sim(cols):
+        C = d["ctx"].astype(np.float32)[:, cols]; C = (C - C.mean(0)) / (C.std(0) + 1e-6)
+        cn = (C ** 2).sum(1)
+        return np.clip(1 - np.sqrt(np.maximum(cn[:, None] + cn[None] - 2 * C @ C.T, 0) / C.shape[1]) / 1.5, 0, 1).astype(np.float32)
+    s_ctx = ctx_sim(slice(0, 5))                                  # the original 5 context values
+    seg = raw.shape[1] == 9
+    if seg:                                                       # bank with the 5 segment-orientation channels
+        sU9, sL9, sB9 = half_sim(raw, (0, 1, 8)), half_sim(raw, (2, 3, 6, 7)), half_sim(raw, (4, 5))
+        pat9 = np.maximum(np.maximum(sU9, sL9), sB9)
     variants = {
         "V0 raw curves, max of halves  (as proposed)": np.maximum(sU0, sL0),
         "V1 gated curves, max": np.maximum(sU1, sL1),
@@ -99,6 +105,13 @@ def main():
         "upper only (both-active)": sU2,
         "lower only (both-active)": sL2,
     }
+    if seg:
+        variants.update({
+            "S1 hinge halves + context(5)  [= before segments]": 0.5 * np.maximum(sU0, sL0) + 0.5 * s_ctx,
+            "S2 + segments in the halves and a body half, context(5)  [new default]": 0.5 * pat9 + 0.5 * s_ctx,
+            "S3 segments only (trunk + body line), pattern": sB9,
+            "S4 pattern only, 3 halves with segments": pat9,
+        })
     rng = np.random.default_rng(args.seed)
     out = Path(args.bank).parent / "eval"; out.mkdir(exist_ok=True)
     rows, per_class = [], {}

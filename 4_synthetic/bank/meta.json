@@ -28,29 +28,29 @@
  "random_phase": true,
  "blocks": {
   "shape": [
-   4,
+   9,
    64
   ],
   "raw": [
-   4,
+   9,
    64
   ],
   "part": [
-   4
+   9
   ],
   "harm": [
-   4,
+   9,
    2
   ],
   "lag": [
-   4,
+   9,
    2
   ],
   "rom_abs": [
-   4
+   9
   ],
   "level": [
-   4
+   9
   ],
   "ctx": [
    5

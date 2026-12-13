@@ -2,15 +2,21 @@
 """
 exercise_classifier.py - name the exercise of each detected set (used by session_segmenter.py).
 
-Every rep of a set is turned into a signature from the 2D joint angles the pipeline already has (elbow, shoulder, hip, knee):
-  * the rep's curves, phase-normalised to 64 samples and min-max scaled per joint (the PATTERN, not the absolute angles)
-  * a context vector from the keypoints: trunk verticality, hand height, ankle height (what the four angles cannot tell, e.g.
-    a pull-up from a handstand push-up)
+Every rep of a set is turned into a signature from 9 2D angle channels:
+  * 4 hinge angles (elbow, shoulder, hip, knee): the angle BETWEEN two body parts
+  * 5 segment orientations (trunk, body line, thigh, shank, upper arm): the angle of ONE body part against the world's vertical
+    (0 = pointing up towards the head, 90 = horizontal, 180 = pointing down). They see what hinges cannot: a straight body that
+    swings about the shoulders (dragon flag, front lever) keeps its hinge angles near 180 but its body line sweeps through 90.
+    The phone is assumed level (landscape/portrait, no roll). The angle is unsigned, so a mirrored video gives the same numbers.
+  * the rep's curves, phase-normalised to 64 samples and min-max scaled per channel (the PATTERN, not the absolute angles)
+  * a context vector from the keypoints: trunk verticality, hand height, ankle height (what the curves cannot tell, e.g. a
+    pull-up from a handstand push-up)
 and compared with a reference bank of synthetic reps (4_synthetic/make_bank.py: parametric 3D templates, projected from many
 camera angles, with tempo / body-size / noise variation).
 
 Similarity of a query rep to a bank rep:
-    pattern = max( sim(upper body: elbow + shoulder curves),  sim(lower body: hip + knee curves) )   (time shift +-8/64 allowed)
+    pattern = max( sim(upper: elbow, shoulder, upper arm),  sim(lower: hip, knee, thigh, shank),  sim(body: trunk, body line) )
+              (time shift +-8/64 allowed)
     score   = 0.5 * pattern + 0.5 * sim(context)
 Each rep votes with its 5 nearest bank reps (weighted by score); the set takes the summed votes.
 
@@ -29,13 +35,19 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent
 NP = 64                         # phase samples per rep
-ORDER = ("elbow", "shoulder", "hip", "knee")
+ORDER = ("elbow", "shoulder", "hip", "knee")                 # hinge angles
+SEG_ORDER = ("trunk", "body", "thigh", "shank", "uparm")      # segment orientations against the vertical
+CHANNELS = ORDER + SEG_ORDER
+# (distal, proximal) keypoints; -1 = mid-ankles, -2 = mid-shoulders, -3 = mid-hips. The vector points UP the body (distal -> proximal).
+SEGMENTS = {"trunk": ((-3, -2), None), "body": ((-1, -2), None),
+            "thigh": ((13, 11), (14, 12)), "shank": ((15, 13), (16, 14)), "uparm": ((7, 5), (8, 6))}
 JOINTS = {"elbow": ((5, 7, 9), (6, 8, 10)), "shoulder": ((11, 5, 7), (12, 6, 8)),
           "hip": ((5, 11, 13), (6, 12, 14)), "knee": ((11, 13, 15), (12, 14, 16))}
 MIN_ROM, SOFT_ROM = 3.0, 15.0   # degrees: below MIN_ROM a joint is "static"; the gate fades in up to SOFT_ROM
 SHIFT = 8                       # time-shift tolerance, samples of 64
 D_PATTERN, D_CTX = 0.5, 1.5     # distances at which the pattern / context similarity reaches 0
-UP, LO = (0, 1), (2, 3)
+HALVES_9 = {"up": (0, 1, 8), "lo": (2, 3, 6, 7), "body": (4, 5)}   # channel indices per half
+HALVES_4 = {"up": (0, 1), "lo": (2, 3)}                            # banks built before the segment channels existed
 DISPLAY = {"pullup": "pull-up", "archer_pullup": "archer pull-up", "muscleup": "muscle-up", "pushup": "push-up",
            "handstand_pushup": "handstand push-up", "squat": "squat", "pistol": "pistol squat"}
 BANK_CANDIDATES = (HERE / "reference_bank.npz", HERE.parent / "4_synthetic" / "bank" / "reference_bank.npz")
@@ -50,10 +62,28 @@ def angle3(P, trip):
     return np.degrees(np.arccos(np.clip(cs, -1, 1)))
 
 
+def _pt(P, k):
+    return {-1: (P[:, 15] + P[:, 16]) / 2, -2: (P[:, 5] + P[:, 6]) / 2, -3: (P[:, 11] + P[:, 12]) / 2}[k] if k < 0 else P[:, k]
+
+
+def segment_angles(P):
+    """P (T,17,2) keypoints, image y pointing DOWN -> {segment: (left_deg, right_deg)}, each (T,).
+    Angle of the segment (pointing up the body) against the world's up direction: 0 up, 90 horizontal, 180 down, unsigned.
+    Assumes a level camera. trunk and body have no left/right, so both entries are the same array."""
+    out = {}
+    for name, (l, r) in SEGMENTS.items():
+        pair = []
+        for ab in ((l,) if r is None else (l, r)):
+            d = _pt(P, ab[1]) - _pt(P, ab[0])
+            pair.append(np.degrees(np.arctan2(np.abs(d[:, 0]), -d[:, 1])))
+        out[name] = (pair[0], pair[-1])
+    return out
+
+
 def signature(ang):
-    """ang: (4,L) 2D angles (deg) over one rep in ORDER -> dict of float32 blocks
-    shape (4,64) gated min-max curves, raw (4,64) ungated min-max curves, part (4), harm (4,2), lag (4,2), rom_abs (4), level (4).
-    The curves are rotated so the dominant joint's top is at phase 0, so it does not matter where the rep was cut."""
+    """ang: (C,L) angles (deg) over one rep in CHANNELS order (C = 9; 4 also works) -> dict of float32 blocks
+    shape (C,64) gated min-max curves, raw (C,64) ungated min-max curves, part (C), harm (C,2), lag (C,2), rom_abs (C), level (C).
+    The curves are rotated so the dominant channel's top is at phase 0, so it does not matter where the rep was cut."""
     L = ang.shape[1]
     x = np.linspace(0, L, NP, endpoint=False)
     r = np.stack([np.interp(x, np.arange(L + 1), np.append(a, a[0])) for a in ang])
@@ -95,13 +125,13 @@ def context(K):
 # ------------------------------------------------------------------------------------------------ bank
 class Bank:
     def __init__(self, raw, ctx, cls, var, az, ctx_mean, ctx_std, path=""):
-        self.raw = raw.astype(np.float32)                    # (N,4,64)
+        self.raw = raw.astype(np.float32)                    # (N,C,64), C = 9 (4 hinges + 5 segments) or 4 (old banks)
+        self.halves = HALVES_9 if raw.shape[1] == len(CHANNELS) else HALVES_4
         self.ctx = ((ctx - ctx_mean) / ctx_std).astype(np.float32)
         self.cls, self.var, self.az = cls, var, az
         self.ctx_mean, self.ctx_std, self.path = ctx_mean, ctx_std, str(path)
-        self.up = self.raw[:, list(UP), :].reshape(len(cls), -1)
-        self.lo = self.raw[:, list(LO), :].reshape(len(cls), -1)
-        self.n_up, self.n_lo = (self.up ** 2).sum(1), (self.lo ** 2).sum(1)
+        self.flat = {h: self.raw[:, list(ix), :].reshape(len(cls), -1) for h, ix in self.halves.items()}
+        self.norm = {h: (f ** 2).sum(1) for h, f in self.flat.items()}
         self.classes = sorted(set(cls))
 
     def __len__(self):
@@ -138,11 +168,10 @@ def _half_sim(q, bank_flat, bank_n):
 
 def score_rep(sig_raw, ctx, bank):
     """-> (N,) score of one query rep against every bank rep"""
-    su = _half_sim(sig_raw[list(UP)], bank.up, bank.n_up)
-    sl = _half_sim(sig_raw[list(LO)], bank.lo, bank.n_lo)
+    pat = np.max([_half_sim(sig_raw[list(ix)], bank.flat[h], bank.norm[h]) for h, ix in bank.halves.items()], axis=0)
     c = (ctx - bank.ctx_mean) / bank.ctx_std
     sc = np.clip(1 - np.sqrt(((bank.ctx - c) ** 2).mean(1)) / D_CTX, 0, 1)
-    return 0.5 * np.maximum(su, sl) + 0.5 * sc
+    return 0.5 * pat + 0.5 * sc
 
 
 def vote(score, bank, k=5):
@@ -159,20 +188,21 @@ def vote(score, bank, k=5):
 
 # ------------------------------------------------------------------------------------------------ one rep, one set
 def rep_features(Pf, sc, i0, i1):
-    """4-angle curves and context for frames [i0, i1) of the torso-normalised keypoints Pf (T,17,2).
-    Side-on views use the limb with the better keypoint confidence (a hidden limb is a guess), others the left/right mean."""
+    """9 angle curves (4 hinges + 5 segment orientations) and the context for frames [i0, i1) of the torso-normalised keypoints
+    Pf (T,17,2). Side-on views use the limb with the better keypoint confidence (a hidden limb is a guess), others the left/right mean."""
     seg = Pf[i0:i1]
     sh = float(np.median(np.linalg.norm(seg[:, 5] - seg[:, 6], axis=-1)))
     tor = float(np.median(np.linalg.norm((seg[:, 5] + seg[:, 6]) / 2 - (seg[:, 11] + seg[:, 12]) / 2, axis=-1))) + 1e-9
     ratio = sh / tor
     side = "both"
     A = {j: (angle3(seg, JOINTS[j][0]), angle3(seg, JOINTS[j][1])) for j in ORDER}
+    A.update(segment_angles(seg))
     if ratio < 0.5 and sc is not None:
         cl = float(np.nanmean(sc[i0:i1][:, [5, 7, 9, 11, 13, 15]])); cr = float(np.nanmean(sc[i0:i1][:, [6, 8, 10, 12, 14, 16]]))
         side = "left" if cl >= cr else "right"
-        ang = np.stack([A[j][0 if side == "left" else 1] for j in ORDER])
+        ang = np.stack([A[j][0 if side == "left" else 1] for j in CHANNELS])
     else:
-        ang = np.stack([(A[j][0] + A[j][1]) / 2 for j in ORDER])
+        ang = np.stack([(A[j][0] + A[j][1]) / 2 for j in CHANNELS])
     return ang, context(seg), ratio, side
 
 

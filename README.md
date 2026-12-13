@@ -9,7 +9,7 @@ Off-the-shelf pretrained models only (no fine-tuning): 2D pose with RTMPose, opt
                            + periodicity + hysteresis; squats/lunges via the leg path, --no-free-legs to switch off)
     hspu_pipeline.py       pose extraction and athlete tracking (imported by the segmenter)
     tempo.py               per-rep rise/hold/fall phases and notation
-    exercise_classifier.py names the exercise of each set (kNN on 4-angle rep patterns + posture context vs a synthetic bank;
+    exercise_classifier.py names the exercise of each set (kNN on 4 hinge angles + 5 segment orientations (angle vs vertical) + posture context vs a synthetic bank;
                            --no-classify to skip, --bank to choose the bank). Provisional: the bank is not validated on real video
     physics.py             joint-torque / tension model (opt-in with --tension; needs a side-on camera)
     eval_dataset.py, select_frames.py, make_linkedin_video.py   older handstand-era tools (import hspu_pipeline)

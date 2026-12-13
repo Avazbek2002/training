@@ -43,7 +43,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / "1_core_pipeline"))       # exercise_classifier.py lives with the pipeline
 import project_views as pv
-from exercise_classifier import NP, signature, context          # the same code classifies real sets (session_segmenter.py)
+from exercise_classifier import NP, CHANNELS, signature, context, segment_angles          # the same code classifies real sets (session_segmenter.py)
 
 ORDER = pv.ORDER
 M_HIP, M_SH = 17, 18        # virtual joints: mid-hip, mid-shoulder
@@ -138,13 +138,14 @@ def make_rep(E_rep, tables, centre, p, rng, args):
     torso = float(np.median(np.linalg.norm((K[:, 5] + K[:, 6]) / 2 - (K[:, 11] + K[:, 12]) / 2, axis=-1)))
     Kn = K + keypoint_noise(rng, len(K), torso, p["noise"])
     A = pv.angles(np.concatenate([Kn, np.zeros((len(K), 17, 1))], 2))
+    S = segment_angles(Kn)                                    # segment orientations against the vertical (level camera)
     sw = float(np.median(pv.sw_ratio(Kn)))
     if sw < 0.5:
         side = "L" if dep[:, 5].mean() < dep[:, 6].mean() else "R"
-        ang = np.stack([A[j + "_" + side] for j in ORDER])
+        ang = np.stack([A[j + "_" + side] for j in ORDER] + [S[j][0 if side == "L" else 1] for j in CHANNELS[len(ORDER):]])
     else:
         side = "B"
-        ang = np.stack([A[j] for j in ORDER])
+        ang = np.stack([A[j] for j in ORDER] + [(S[j][0] + S[j][1]) / 2 for j in CHANNELS[len(ORDER):]])
     ang = np.stack([smooth_periodic(a, 5) for a in ang])
     if args.random_phase:
         ang = np.roll(ang, int(rng.integers(0, ang.shape[1])), axis=1)

@@ -18,7 +18,8 @@ Usage
   python session_segmenter.py session.mov --out o --no-support-gate    # count ANY periodic in-place motion, arm swings too
   (squats and lunges are counted by default; --no-free-legs switches that off)
 
-Outputs (in --out): sets.json, timeline.png (detection diagnostics), angles_timeline.png + angles_set<N>.png
+Outputs (in --out): sets.json, timeline.png (detection diagnostics), angles_timeline.png + angles_set<N>.png (4 hinge angles and
+5 segment orientations vs the vertical)
 (joint-angle line charts: left/right/mean, sets shaded, reps marked), angles.csv, overlay.mp4 (skeleton + set/rep
 counter + live angles; --overlay sets|all|none), keypoints.npz (cache).
 
@@ -667,8 +668,10 @@ def plot(res, path, title=""):
     plt.close(fig)
 
 
-def joint_angle_series(res):
-    """-> t (s), {joint: (left_deg, right_deg)} over the whole session; NaN where the athlete is not detected."""
+def joint_angle_series(res, segments=False):
+    """-> t (s), {joint: (left_deg, right_deg)} over the whole session; NaN where the athlete is not detected.
+    segments=True adds the segment orientations against the vertical (trunk, body line, thigh, shank, upper arm; 0 = up, 90 =
+    horizontal, 180 = down; level camera assumed; trunk and body line have one value, given as both sides)."""
     Pf, valid, fps = res["Pf"], res["valid"], res["fps"]
     t = np.arange(len(Pf)) / fps
     out = {}
@@ -679,6 +682,10 @@ def joint_angle_series(res):
             a = np.where(valid, a, np.nan)
             pair.append(a)
         out[name] = tuple(pair)
+    if segments:
+        import exercise_classifier as xc
+        for name, (l, r) in xc.segment_angles(Pf).items():
+            out[name] = (np.where(valid, l, np.nan), np.where(valid, r, np.nan))
     return t, out
 
 
@@ -687,8 +694,10 @@ def plot_angles(res, path_prefix):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
-    t, ang = joint_angle_series(res)
-    cols = {"elbow": "tab:orange", "shoulder": "tab:blue", "hip": "tab:green", "knee": "tab:purple"}
+    t, ang = joint_angle_series(res, segments=True)
+    cols = {"elbow": "tab:orange", "shoulder": "tab:blue", "hip": "tab:green", "knee": "tab:purple",
+            "trunk": "tab:brown", "body": "tab:red", "thigh": "tab:olive", "shank": "tab:cyan", "uparm": "tab:pink"}
+    seg_names = {"trunk", "body", "thigh", "shank", "uparm"}
     names = list(ang)
     prefix = str(path_prefix)
 
@@ -699,8 +708,10 @@ def plot_angles(res, path_prefix):
         ax.plot(t[m], R[m], c=cols[name], lw=1.1, ls="--", alpha=.55, label="right")
         mean = np.nanmean(np.vstack([L, R]), 0)
         ax.plot(t[m], mean[m], c=cols[name], lw=2.0, label="mean")
-        ax.set_ylabel(f"{name} (deg)" + ("  *" if name == primary else ""))
+        ax.set_ylabel((f"{name} vs vertical" if name in seg_names else f"{name} (deg)") + ("  *" if name == primary else ""), fontsize=8 if name in seg_names else 10)
         ax.set_ylim(0, 190)
+        if name in seg_names:
+            ax.set_yticks([0, 90, 180])
         ax.grid(alpha=.25)
 
     def shade(ax, lo, hi):
@@ -721,8 +732,9 @@ def plot_angles(res, path_prefix):
         m = s_["summary"]
         axs[0].text((m["start_s"] + m["end_s"]) / 2, 185, f"set {m['set']}: {m['reps']} reps" + _ex_label(s_), ha="center", va="top", fontsize=9)
     axs[-1].set_xlabel("time (s)")
-    fig.suptitle("joint angles over the session (shaded = detected sets, red lines = rep peaks)")
-    fig.tight_layout()
+    fig.suptitle("joint angles and segment orientations over the session (shaded = detected sets, red lines = rep peaks; "
+                 "vs vertical: 0 = up, 90 = horizontal, 180 = down)")
+    fig.tight_layout(rect=(0, 0, 1, 0.975))
     fig.savefig(prefix + "angles_timeline.png", dpi=110)
     plt.close(fig)
 
@@ -744,7 +756,7 @@ def plot_angles(res, path_prefix):
         axs[-1].set_xlabel("time (s)")
         fig.suptitle(f"set {m['set']}: {m['reps']} reps" + _ex_label(s_, ", ")
                      + (f"   (* = primary joint: {m['primary_joint']};  red = short rep)" if m.get("primary_joint") else ""))
-        fig.tight_layout()
+        fig.tight_layout(rect=(0, 0, 1, 0.98))
         fig.savefig(f"{prefix}angles_set{m['set']}.png", dpi=110)
         plt.close(fig)
 
