@@ -610,7 +610,7 @@ def fuse_keypoints(Ks, Ss, size):
     return kp.astype(np.float32), sc.astype(np.float32), spread.astype(np.float32)
 
 
-def predict_views(frame, body, orientation, conf, check_inverted, views=(), prev=None):
+def predict_views(frame, body, orientation, conf, check_inverted, views=(), prev=None, max_people=4):
     """Pose for ONE image: run the original and/or 180-rotated frame, keep the better orientation,
     then run the extra TTA `views` on that orientation only. Returns None (no athlete found) or
     dict(name, Ks, Ss, st): Ks/Ss are lists of [17,2]/[17] arrays in the frame's own pixel
@@ -656,7 +656,7 @@ def predict_views(frame, body, orientation, conf, check_inverted, views=(), prev
             Ks.append(kv[j] if j is not None else None)
             Ss.append(sv[j] if j is not None else None)
     order = sorted((i for i in range(len(k_all)) if person_stats(k_all[i], s_all[i], conf) is not None),
-                   key=lambda i: -person_stats(k_all[i], s_all[i], conf)["size"])[:4]
+                   key=lambda i: -person_stats(k_all[i], s_all[i], conf)["size"])[:max_people]
     return dict(name=name, Ks=Ks, Ss=Ss, st=st, All=[(k_all[i], s_all[i]) for i in order])
 
 

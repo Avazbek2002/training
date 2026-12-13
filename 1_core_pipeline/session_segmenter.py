@@ -994,7 +994,7 @@ def pick_athlete(a, out, cands, meta, frame_source, desc_cache=None):
     """Identities over the whole recording -> the athlete's keypoints. Prints the person table (who was there, for how long, how many sets
     each one did) and saves thumbnails, so a wrong default is fixed with --athlete N (no new pose run) instead of guessed per frame."""
     import athlete_identity as ai
-    emb = ai.make_embedder(a.reid, a.reid_weights) if frame_source is not None else None
+    emb = ai.make_embedder(a.reid, a.reid_weights, preproc=a.reid_input) if frame_source is not None else None
     at = tuple(float(v) for v in a.athlete_at.split(",")) if a.athlete_at else None
     if at is not None and len(at) != 3:
         sys.exit("--athlete-at needs x,y,t (fractions of the frame width and height, then seconds), e.g. 0.15,0.6,5")
@@ -1027,6 +1027,39 @@ def pick_athlete(a, out, cands, meta, frame_source, desc_cache=None):
     return kp, sc, ident, ids
 
 
+def pick_by_reference(a, out, cands, meta, frame_source, locate=None, cache_dir=None):
+    """The athlete = whoever keeps matching the reference screenshots. The screenshots are embedded once (needs the pose model: `locate`),
+    every tracklet is then checked against them about once a second; a swap inside a tracklet becomes a gap, never a guess."""
+    import athlete_identity as ai
+    cache_dir = cache_dir or out
+    emb = ai.make_embedder(a.reid, a.reid_weights, preproc=a.reid_input) if (frame_source is not None or locate is not None) else None
+    if a.reid_weights and "imagenet" in Path(a.reid_weights).name.lower():
+        print("note: the weights file is named 'imagenet'. An ImageNet-only backbone is not trained to tell people apart; the reference check below "
+              "shows whether it separates people in your footage. A ReID-trained OSNet (multi-source / msmt17 / market1501) is the safe choice.")
+    if emb is None and (frame_source is not None or locate is not None):
+        print("no --reid-weights: the reference check uses colour histograms only (clothes colour), which cannot separate similar outfits")
+    if locate is not None:
+        gallery = ai.build_gallery(a.athlete_ref, locate, emb)
+        ai.save_gallery(out / "reference_gallery.npz", gallery)
+    elif (cache_dir / "reference_gallery.npz").exists():
+        gallery = ai.load_gallery(cache_dir / "reference_gallery.npz")
+    else:
+        sys.exit(f"no reference_gallery.npz next to the keypoints: run once on the video with --athlete-ref {a.athlete_ref or 'FOLDER'} "
+                 f"(the screenshots are embedded when the pose model is loaded)")
+    cache = (out if frame_source is not None else cache_dir) / "descriptors_ref.npz"
+    rm = ai.match_reference(cands, meta["fps"], gallery, frame_source=frame_source, embedder=emb,
+                            cfg=ai.IdCfg(ref_thr_override=a.ref_threshold), cache=cache)
+    kp, sc = rm.stream()
+    print(rm.report())
+    try:
+        rm.plot(out / "athlete_verification.png")
+        json.dump(rm.to_json(), open(out / "athlete_verification.json", "w"), indent=1)
+        print(f"score timeline: {out / 'athlete_verification.png'}")
+    except Exception as e:
+        print(f"(verification plot skipped: {e})")
+    return kp, sc
+
+
 def pose_from_video(a, out):
     from types import SimpleNamespace
     import hspu_pipeline as hp
@@ -1047,7 +1080,7 @@ def pose_from_video(a, out):
         cands, ref = [], None
         for t, frame in hp.iter_frames(video, crop, stride, 0, prefetch=6):
             ref = frame.copy() if ref is None else ref
-            r = hp.predict_views(frame, body, a.orientation, a.conf, a.orientation == "both", (), None)
+            r = hp.predict_views(frame, body, a.orientation, a.conf, a.orientation == "both", (), None, max_people=a.max_people)
             if r is not None and "All" not in r:
                 sys.exit("hspu_pipeline.py is the OLD version (predict_views has no multi-person output). Replace it with the latest "
                          "hspu_pipeline.py from this chat, in the same folder as session_segmenter.py - or run with --single-person.")
@@ -1057,7 +1090,15 @@ def pose_from_video(a, out):
         npeople = np.array([len(c) for c in cands])
         import athlete_identity as ai
         ai.save_candidates(out / "candidates.npz", cands, fps, ref.shape[1], ref.shape[0], crop, stride)    # everybody, for re-choosing later
-        if a.athlete_mode == "identity":
+        if a.athlete_mode == "identity" and a.athlete_ref:
+            meta = dict(fps=fps, W=ref.shape[1], H=ref.shape[0], crop=crop, stride=stride)
+
+            def locate(img):
+                r_ = hp.predict_views(img, body, "both", a.conf, True, (), None, max_people=a.max_people)
+                return None if r_ is None else (r_["Ks"][0], r_["Ss"][0])
+            kp, sc = pick_by_reference(a, out, cands, meta, lambda need: ai.video_frames(video, crop, stride, need), locate=locate)
+            _TRACK_INFO.update(people_max=int(npeople.max()) if len(npeople) else 0, switches_s=[])
+        elif a.athlete_mode == "identity":
             meta = dict(fps=fps, W=ref.shape[1], H=ref.shape[0], crop=crop, stride=stride)
             kp, sc, ident_, ids_ = pick_athlete(a, out, cands, meta, lambda need: ai.video_frames(video, crop, stride, need))
             _TRACK_INFO.update(people_max=int(npeople.max()) if len(npeople) else 0, switches_s=[])
@@ -1114,6 +1155,12 @@ def main():
                                          "height) at t seconds, e.g. 0.15,0.6,5")
     ap.add_argument("--identity-threshold", type=float, help="appearance similarity above which two stretches of footage count as the same person "
                                                               "(default: calibrated on the footage, ~0.65; lower merges more, e.g. 0.55)")
+    ap.add_argument("--athlete-ref", help="folder of screenshots of the athlete (see athlete_shots/): the person who keeps matching them is analysed; "
+                                          "checked about once a second with a ReID model (--reid-weights), swaps become gaps")
+    ap.add_argument("--ref-threshold", type=float, help="similarity to the screenshots above which a person counts as the athlete (default: calibrated)")
+    ap.add_argument("--reid-input", default="imagenet", choices=["imagenet", "raw"],
+                    help="how crops are fed to an ONNX ReID model: imagenet = RGB normalised (torchreid exports), raw = BGR 0-255 (exports that normalise inside)")
+    ap.add_argument("--max-people", type=int, default=6, help="people kept per frame by the pose pass, largest first (was 4)")
     ap.add_argument("--reid", default="auto", choices=["auto", "off", "osnet"],
                     help="appearance model for the identities: auto = OSNet if --reid-weights is given, else colour histograms only")
     ap.add_argument("--reid-weights", help="OSNet weights (.pt/.pth with torchreid installed, or .onnx), e.g. osnet_x1_0 trained on MSMT17")
@@ -1127,13 +1174,16 @@ def main():
         if "people_max" in d.files:
             _TRACK_INFO.update(people_max=int(d["people_max"]), switches_s=[float(x) for x in d["switches_s"]])
         cache_dir = Path(a.keypoints).resolve().parent
-        if a.athlete != "auto" or a.athlete_at or a.identity_threshold is not None:                       # choose another person from the cached candidates, no pose run
+        if a.athlete != "auto" or a.athlete_at or a.identity_threshold is not None or a.athlete_ref or a.ref_threshold is not None:                       # choose another person from the cached candidates, no pose run
             if not (cache_dir / "candidates.npz").exists():
                 sys.exit(f"no candidates.npz next to {a.keypoints}: the pose run did not keep every person. Re-run pose on the video "
                          f"(default --athlete-mode identity saves them).")
             import athlete_identity as ai
             cands_, meta_ = ai.load_candidates(cache_dir / "candidates.npz")
-            kp, sc, ident_, ids_ = pick_athlete(a, out, cands_, meta_, None, desc_cache=cache_dir / "descriptors.npz")
+            if a.athlete_ref or a.ref_threshold is not None:
+                kp, sc = pick_by_reference(a, out, cands_, meta_, None, cache_dir=cache_dir)
+            else:
+                kp, sc, ident_, ids_ = pick_athlete(a, out, cands_, meta_, None, desc_cache=cache_dir / "descriptors.npz")
             fps = meta_["fps"]
             _TRACK_INFO.update(people_max=max((len(c) for c in cands_), default=0), switches_s=[])
             np.savez(out / "keypoints.npz", kp=kp, sc=sc, fps=fps, W=meta_["W"], H=meta_["H"], crop=np.array(meta_["crop"]),

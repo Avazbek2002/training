@@ -42,6 +42,18 @@ python 1_core_pipeline/session_segmenter.py --keypoints out/keypoints.npz --athl
 python 1_core_pipeline/session_segmenter.py video.mp4 --athlete-at 0.15,0.6,5 --out out               # the person at x=15%, y=60% of the frame at 5 s
 python 1_core_pipeline/session_segmenter.py video.mp4 --reid-weights osnet_x1_0_msmt17.pt --out out    # add an OSNet ReID model to the colour histograms
 ```
+Most reliable: **give screenshots of the athlete** (full body, cropped to one person, different poses, from the same session) in `athlete_shots/`:
+```
+python 1_core_pipeline/session_segmenter.py session.mov --athlete-ref athlete_shots --reid-weights weights/osnet/<weights file> --out out
+python 1_core_pipeline/session_segmenter.py --keypoints out/keypoints.npz --athlete-ref athlete_shots --ref-threshold 0.55 --out out2   # re-run from the caches, no pose or video
+```
+The screenshots are embedded once (frozen OSNet, nothing is trained); every tracklet is then compared with them about once a second, with the median of
+three neighbouring checks deciding. Between a "you" check and a "someone else" check the frames become a gap, and two detections in one frame can never both be you.
+Clear matches from the footage join the gallery, so views the screenshots lack (handstand, side-on) are learned. The run prints how much of the session is verified,
+per minute, and writes `out/athlete_verification.png` (score of every check over time). To re-embed new screenshots, run on the video again.
+Use a ReID-trained OSNet (multi-source / msmt17 / market1501), not an ImageNet-only backbone; `--reid-input raw` is for ONNX exports that normalise inside
+(BGR 0-255). `--max-people` (default 6) sets how many people per frame the pose pass keeps.
+
 `--reid-weights` takes an OSNet checkpoint (`.pt`/`.pth`, needs torchreid) or an `.onnx` export. Without it, identities use colour histograms of the shirt
 and thighs. `out/identity_similarity.png` shows whether appearance separates the people in your footage (same person vs different people);
 `--athlete-mode activity` is the old "whoever moves most" rule. A crossing ends a tracklet instead of guessing, so a second or so around a crossing can be a gap.

@@ -20,7 +20,7 @@ Stages (everything after the pose pass works on the cached keypoints of EVERY pe
 Appearance only ever uses the torso crop; nothing is uploaded or kept except small descriptors and (optionally) a few thumbnails.
 """
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
@@ -53,6 +53,16 @@ class IdCfg:
     thr_default: float = 0.70      # merge threshold when the footage gives no calibration (embedding + colour)
     thr_default_colour: float = 0.80   # ... colour only
     keep_thumbs: int = 2
+    # reference-shot matching
+    sample_hz: float = None        # appearance checks per second along each tracklet (None = n_samples spread over the tracklet)
+    max_samples: int = 600         # cap per tracklet
+    ref_topk: int = 3              # a sample's score = mean of its best k cosine matches in the gallery
+    ref_band: float = 0.08         # scores within this band below the threshold are 'uncertain', not 'someone else'
+    ref_window: int = 3            # median over this many neighbouring checks (one odd crop must not decide)
+    ref_trust_s: float = 2.5       # a frame further than this from any check is not verified
+    ref_default_thr: float = 0.60  # when the footage gives nothing to calibrate on
+    ref_grow: int = 30             # confident crops from the footage added to the gallery
+    ref_thr_override: float = None
 
 
 # ----------------------------------------------------------------------------
@@ -224,20 +234,30 @@ def colour_hist(crop):
 
 
 class OsnetEmbedder:
-    """ReID embedding of an upright person crop (BGR uint8, 256x128) -> L2-normalised vector.
+    """ReID embedding of an upright person crop (BGR uint8) -> L2-normalised vector.
     weights: a torchreid / BoxMOT style .pt/.pth checkpoint of an OSNet (needs `torchreid`: pip install
-    git+https://github.com/KaiyangZhou/deep-person-reid.git), or an .onnx export of one (needs only onnxruntime).
-    Suggested: osnet_x1_0 trained on MSMT17 (diverse lighting), osnet_x0_25 for a phone."""
+    git+https://github.com/KaiyangZhou/deep-person-reid.git), or an .onnx export (needs only onnxruntime).
+    preproc: 'imagenet' = RGB, /255, ImageNet mean/std (what torchreid checkpoints expect);
+             'raw'      = BGR float 0-255 as is (exports whose graph normalises by itself, e.g. Luxonis' 'BGR, un-normalized').
+    A ReID-trained checkpoint is needed to tell people apart: an ImageNet-only backbone gives generic image features."""
     name = "osnet"
     MEAN, STD = np.array([0.485, 0.456, 0.406], np.float32), np.array([0.229, 0.224, 0.225], np.float32)
 
-    def __init__(self, weights, arch="osnet_x1_0", device="auto", batch=64):
-        self.batch, self.sess, self.model = batch, None, None
+    def __init__(self, weights, arch="osnet_x1_0", device="auto", batch=64, preproc="imagenet"):
+        if preproc not in ("imagenet", "raw"):
+            raise SystemExit("--reid-input must be 'imagenet' or 'raw'")
+        self.batch, self.sess, self.model, self.preproc, self.hw = batch, None, None, preproc, (CROP_H, CROP_W)
+        self.name = f"osnet-{preproc}"
         if str(weights).lower().endswith(".onnx"):
             import onnxruntime as ort
             self.sess = ort.InferenceSession(str(weights), providers=[p for p in ("CUDAExecutionProvider", "CPUExecutionProvider")
                                                                       if p in ort.get_available_providers()])
-            self.inp = self.sess.get_inputs()[0].name
+            i = self.sess.get_inputs()[0]
+            self.inp = i.name
+            if isinstance(i.shape[0], int):
+                self.batch = max(1, int(i.shape[0]))                 # a fixed batch size (usually 1)
+            if len(i.shape) == 4 and all(isinstance(v, int) for v in i.shape[2:]):
+                self.hw = (int(i.shape[2]), int(i.shape[3]))
             return
         try:
             import torch
@@ -253,6 +273,10 @@ class OsnetEmbedder:
         self.model.eval().to(self.device)
 
     def _prep(self, crops):
+        h, w = self.hw
+        crops = [c if c.shape[:2] == (h, w) else cv2.resize(c, (w, h), interpolation=cv2.INTER_AREA) for c in crops]
+        if self.preproc == "raw":
+            return np.stack(crops).astype(np.float32).transpose(0, 3, 1, 2).copy()
         x = np.stack([cv2.cvtColor(c, cv2.COLOR_BGR2RGB) for c in crops]).astype(np.float32) / 255.0
         return ((x - self.MEAN) / self.STD).transpose(0, 3, 1, 2).astype(np.float32)
 
@@ -270,13 +294,15 @@ class OsnetEmbedder:
         return E / np.maximum(np.linalg.norm(E, axis=1, keepdims=True), 1e-9)
 
 
-def make_embedder(kind="auto", weights=None, device="auto"):
+def make_embedder(kind="auto", weights=None, device="auto", preproc="imagenet"):
     """kind: 'off' | 'osnet' | 'auto' (osnet if weights are given, else colour only)"""
     if kind == "off" or (kind == "auto" and not weights):
         return None
     if not weights:
         raise SystemExit("--reid osnet needs --reid-weights (an OSNet .pt/.pth/.onnx file)")
-    return OsnetEmbedder(weights, device=device)
+    if not Path(weights).exists():
+        raise SystemExit(f"--reid-weights {weights}: no such file")
+    return OsnetEmbedder(weights, device=device, preproc=preproc)
 
 
 def video_frames(video, crop, stride, needed):
@@ -303,7 +329,7 @@ def video_frames(video, crop, stride, needed):
     cap.release()
 
 
-def plan_samples(tracklets, dets, cands, cfg):
+def plan_samples(tracklets, dets, cands, cfg, fps=None):
     """frames to look at, per tracklet: trunk visible, nobody covering the person; evenly spread over the tracklet's life"""
     plan = {}
     for ti, tr in enumerate(tracklets):
@@ -320,15 +346,25 @@ def plan_samples(tracklets, dets, cands, cfg):
         pool = good if len(good) >= max(3, cfg.n_samples // 3) else sorted(good + alt)
         if not pool:
             continue
-        pick = sorted({pool[i] for i in np.linspace(0, len(pool) - 1, min(cfg.n_samples, len(pool))).round().astype(int)})
+        if cfg.sample_hz and fps:                                  # one check every 1/hz seconds
+            step, pick, last = max(1, int(round(fps / cfg.sample_hz))), [], -10 ** 9
+            for f in sorted(pool):
+                if f - last >= step:
+                    pick.append(f)
+                    last = f
+            if len(pick) > cfg.max_samples:
+                pick = [pick[i] for i in np.linspace(0, len(pick) - 1, cfg.max_samples).round().astype(int)]
+            pick = sorted(set(pick))
+        else:
+            pick = sorted({pool[i] for i in np.linspace(0, len(pool) - 1, min(cfg.n_samples, len(pool))).round().astype(int)})
         for f in pick:
             plan.setdefault(f, []).append(ti)
     return plan
 
 
-def describe(tracklets, dets, cands, frame_source, embedder, cfg, log=print):
+def describe(tracklets, dets, cands, frame_source, embedder, cfg, log=print, fps=None):
     """frame_source(needed_frame_set) -> iterator of (t, BGR frame) (see video_frames). Fills tracklet['samples'], ['hist'], ['emb'], ['thumbs']."""
-    plan = plan_samples(tracklets, dets, cands, cfg)
+    plan = plan_samples(tracklets, dets, cands, cfg, fps)
     frames = frame_source(set(plan))
     for tr in tracklets:
         tr.update(samples=[], hist=[], emb=[], thumbs=[])
@@ -723,9 +759,8 @@ def load_descriptors(path):
 # ----------------------------------------------------------------------------
 # one call for the pipeline
 # ----------------------------------------------------------------------------
-def identify(cands, fps, W=None, H=None, frame_source=None, embedder=None, cfg=None, cache=None, log=print):
-    """Tracklets -> descriptors -> identities. frame_source(needed) -> iterator of (t, frame), e.g. lambda n: video_frames(video, crop, stride, n);
-    None = use the descriptor cache at `cache` (a .npz written earlier). Returns an Identities object (clustered)."""
+def prepare(cands, fps, frame_source=None, embedder=None, cfg=None, cache=None, log=print):
+    """tracklets with appearance descriptors, from the video (frame_source) or from the descriptor cache"""
     cfg = cfg or IdCfg()
     tracklets, dets = build_tracklets(cands, fps, cfg)
     log(f"identity: {sum(len(c) for c in cands)} detections -> {len(tracklets)} tracklets")
@@ -745,7 +780,275 @@ def identify(cands, fps, W=None, H=None, frame_source=None, embedder=None, cfg=N
             raise SystemExit("the descriptor cache hardly matches these candidates (different run?); re-run with the video")
         log(f"identity: descriptors from cache ({name}), {len(table)} described detections")
     else:
-        describe(tracklets, dets, cands, frame_source, embedder, cfg, log)
+        describe(tracklets, dets, cands, frame_source, embedder, cfg, log, fps)
         if cache is not None:
             save_descriptors(cache, tracklets, embedder.name if embedder else "colour")
+    return tracklets, dets
+
+
+def identify(cands, fps, W=None, H=None, frame_source=None, embedder=None, cfg=None, cache=None, log=print):
+    """Tracklets -> descriptors -> identities. frame_source(needed) -> iterator of (t, frame), e.g. lambda n: video_frames(video, crop, stride, n);
+    None = use the descriptor cache at `cache` (a .npz written earlier). Returns an Identities object (clustered)."""
+    cfg = cfg or IdCfg()
+    tracklets, dets = prepare(cands, fps, frame_source, embedder, cfg, cache, log)
     return Identities(cands, fps, tracklets, dets, cfg, W, H).cluster()
+
+
+# ----------------------------------------------------------------------------
+# reference shots: is the tracked person the athlete?
+# ----------------------------------------------------------------------------
+SHOT_EXT = (".jpg", ".jpeg", ".png", ".bmp", ".webp")
+
+
+def build_gallery(folder, locate, embedder, log=print):
+    """Reference screenshots of the athlete (one person each, any pose) -> gallery of upright torso crops, embedded ONCE.
+    locate(image) -> (kp[17,2], sc[17]) of the person in the image, or None (the pose model, image-sized coordinates)."""
+    files = sorted(p for p in Path(folder).iterdir() if p.suffix.lower() in SHOT_EXT)
+    if not files:
+        raise SystemExit(f"no screenshots (jpg/png) in {folder}")
+    names, hist, crops = [], [], []
+    for p in files:
+        img = cv2.imread(str(p))
+        loc = None if img is None else locate(img)
+        c = None if loc is None else torso_crop(img, np.asarray(loc[0], np.float64), np.asarray(loc[1], np.float64), conf=0.3)
+        if c is None:
+            log(f"  reference shot {p.name}: no person with a visible trunk found, skipped")
+            continue
+        names.append(p.name)
+        hist.append(colour_hist(c))
+        crops.append(c)
+    if not crops:
+        raise SystemExit("none of the reference shots could be used (no person with a visible trunk found); crop them closer to the person")
+    emb = embedder.embed(crops) if embedder is not None else None
+    log(f"reference: {len(crops)} of {len(files)} shots used ({'colour + ' + embedder.name if embedder else 'colour only'})")
+    return dict(names=names, hist=np.array(hist, np.float32), emb=emb)
+
+
+def save_gallery(path, g):
+    np.savez_compressed(path, names=np.array(g["names"]), hist=g["hist"], emb=g["emb"] if g["emb"] is not None else np.zeros((len(g["names"]), 0), np.float32),
+                        has_emb=g["emb"] is not None)
+
+
+def load_gallery(path):
+    d = np.load(path, allow_pickle=False)
+    return dict(names=[str(n) for n in d["names"]], hist=d["hist"], emb=d["emb"] if bool(d["has_emb"]) else None)
+
+
+def gallery_scores(E, H, G_emb, G_hist, cfg):
+    """similarity of each sample (embedding row E, histogram row H) to the gallery: mean of its best k cosine matches (+ colour)"""
+    if len(H) == 0:
+        return np.zeros(0)
+    gm = G_hist.mean(0)
+    col = np.array([hist_sim(h, gm) for h in H])
+    if E is None or G_emb is None or G_emb.shape[1] != E.shape[1]:
+        return col
+    S = E @ G_emb.T
+    k = min(cfg.ref_topk, S.shape[1])
+    emb = np.sort(S, axis=1)[:, -k:].mean(1)
+    return cfg.w_emb * emb + (1 - cfg.w_emb) * col
+
+
+class ReferenceMatch:
+    """Which detections are the athlete? Each tracklet is checked against the gallery about once a second; a check is trusted only if its
+    neighbours agree (median); between a 'you' check and a 'someone else' check the frames are a gap (a swap happened in between)."""
+
+    def __init__(self, cands, fps, tracklets, dets, gallery, cfg):
+        self.cands, self.fps, self.tracklets, self.dets, self.cfg, self.gallery = cands, fps, tracklets, dets, cfg, gallery
+        self.T = len(cands)
+        self.label = {}                                          # (frame, j) -> (+1 you | 0 unsure | -1 someone else, score)
+        self.thr, self.band, self.pos, self.neg, self.how, self.grown = cfg.ref_default_thr, cfg.ref_band, np.array([]), np.array([]), "", 0
+        self.conflicts = 0
+
+    # -- scoring and thresholds -----------------------------------------------------------------------------------------------------
+    def _score(self, G_emb, G_hist):
+        from scipy.ndimage import median_filter
+        for tr in self.tracklets:
+            n = len(tr["samples"])
+            tr["score"] = gallery_scores(tr["emb"], tr["hist"], G_emb, G_hist, self.cfg) if n else np.zeros(0)
+            tr["smooth"] = median_filter(tr["score"], size=min(self.cfg.ref_window, max(1, n)), mode="nearest") if n else np.zeros(0)
+
+    def _calibrate(self):
+        cfg, tr = self.cfg, self.tracklets
+        med = {i: float(np.median(t["score"])) for i, t in enumerate(tr) if len(t["samples"]) >= 3}
+        self.pos, self.neg = np.array([]), np.array([])
+        if not med:
+            self.thr, self.how = cfg.ref_default_thr, "default (no tracklet has enough checks to calibrate on)"
+        else:
+            top = max(med.values())
+            strong = {i for i, m in med.items() if m >= top - 0.12}
+            pos = np.concatenate([tr[i]["score"] for i in strong])
+            neg = []
+            for i, t in enumerate(tr):
+                if i in strong or len(t["samples"]) == 0:
+                    continue
+                if any(_overlap_frames(t, tr[j]) >= 5 for j in strong):                   # in frame together with a strong match: someone else
+                    neg.append(t["score"])
+            self.pos = pos
+            self.neg = np.concatenate(neg) if neg else np.array([])
+            lo = float(np.percentile(pos, 10))
+            if len(self.neg) >= 5:
+                hi = float(np.percentile(self.neg, 90))
+                if lo > hi:
+                    self.thr, self.how = max(hi + 0.02, hi + 0.4 * (lo - hi)), "calibrated on this footage (you versus the people seen with you separate)"
+                else:
+                    self.thr, self.how = hi + 0.02, "calibrated but OVERLAPPING: some other people score like you; only scores above them count"
+            else:
+                self.thr, self.how = max(0.45, lo - 0.10), "calibrated on your matches only (nobody else was ever seen with you)"
+        if cfg.ref_thr_override is not None:
+            self.thr, self.how = float(cfg.ref_thr_override), "set by hand"
+
+    def _label_samples(self):
+        for t in self.tracklets:
+            sm = t["smooth"]
+            t["label"] = np.where(sm >= self.thr, 1, np.where(sm >= self.thr - self.band, 0, -1)) if len(sm) else np.zeros(0, int)
+
+    def _alone(self, f, j):
+        me = next((d for d in self.dets[f] if d["j"] == j), None)
+        if me is None:
+            return False
+        return all(_own_overlap(me["box"], o["box"]) < 0.05 and np.linalg.norm(me["c"] - o["c"]) > 1.0 * me["size"] for o in self.dets[f] if o["j"] != j)
+
+    def _grow(self, G_emb, G_hist):
+        """crops of you from the footage (clear matches, nobody next to you) join the gallery: it learns views the screenshots lack"""
+        cand = []
+        for t in self.tracklets:
+            for n, f in enumerate(t["samples"]):
+                if t["smooth"][n] >= self.thr + 0.08 and self._alone(int(f), t["idx"][int(f)]):
+                    cand.append((int(f), t["hist"][n], None if t["emb"] is None else t["emb"][n]))
+        if not cand:
+            return G_emb, G_hist, 0
+        cand.sort(key=lambda c: c[0])
+        pick = [cand[i] for i in np.unique(np.linspace(0, len(cand) - 1, min(self.cfg.ref_grow, len(cand))).round().astype(int))]
+        H2 = np.vstack([G_hist, np.array([c[1] for c in pick])])
+        E2 = np.vstack([G_emb, np.array([c[2] for c in pick])]) if G_emb is not None and all(c[2] is not None for c in pick) else G_emb
+        return E2, H2, len(pick)
+
+    def _label_frames(self):
+        cfg, fps = self.cfg, self.fps
+        trust = cfg.ref_trust_s * fps
+        self.label = {}
+        for t in self.tracklets:
+            fr = np.asarray(t["frames"])
+            if len(t["samples"]) == 0:
+                for f in fr:
+                    self.label[(int(f), t["idx"][int(f)])] = (0, 0.0)
+                continue
+            sm = np.asarray(t["samples"])
+            lab, sc = t["label"], t["smooth"]
+            r = np.clip(np.searchsorted(sm, fr), 0, len(sm) - 1)
+            l = np.clip(r - 1, 0, len(sm) - 1)
+            dl, dr = np.abs(fr - sm[l]), np.abs(sm[r] - fr)
+            pick = np.where(dl <= dr, l, r)
+            out = lab[pick].copy()
+            out[np.minimum(dl, dr) > trust] = 0
+            swap = (l != r) & (lab[l] * lab[r] == -1)                                    # 'you' on one side, 'someone else' on the other
+            out[swap] = 0
+            for f, o, k in zip(fr, out, pick):
+                self.label[(int(f), t["idx"][int(f)])] = (int(o), float(sc[k]))
+        self.conflicts = 0                                                              # two detections cannot both be you
+        for f in range(self.T):
+            mine = [(self.label[(f, d["j"])][1], d["j"]) for d in self.dets[f] if self.label.get((f, d["j"]), (0, 0))[0] == 1]
+            if len(mine) > 1:
+                keep = max(mine)[1]
+                for _, j in mine:
+                    if j != keep:
+                        self.label[(f, j)] = (0, self.label[(f, j)][1])
+                        self.conflicts += 1
+
+    def run(self, log=print):
+        g = self.gallery
+        G_emb, G_hist = g["emb"], g["hist"]
+        self._score(G_emb, G_hist); self._calibrate(); self._label_samples()
+        E2, H2, n = self._grow(G_emb, G_hist)
+        if n:
+            self.grown = n
+            self._score(E2, H2); self._calibrate(); self._label_samples()
+        self._label_frames()
+        return self
+
+    # -- output ---------------------------------------------------------------------------------------------------------------------
+    def stream(self):
+        KP = np.full((self.T, 17, 2), np.nan, np.float32)
+        SC = np.zeros((self.T, 17), np.float32)
+        for (f, j), (lab, _) in self.label.items():
+            if lab == 1:
+                k, s = self.cands[f][j]
+                KP[f], SC[f] = k, s
+        return KP, SC
+
+    def stats(self):
+        have = you = unsure = other = 0
+        per_min = {}
+        for f in range(self.T):
+            labs = [self.label.get((f, d["j"]), (0, 0))[0] for d in self.dets[f]]
+            if not labs:
+                continue
+            have += 1
+            m = int(f / self.fps // 60)
+            tot = per_min.setdefault(m, [0, 0])
+            tot[1] += 1
+            if 1 in labs:
+                you += 1
+                tot[0] += 1
+            elif 0 in labs:
+                unsure += 1
+            else:
+                other += 1
+        return dict(frames_with_people=have, you=you, unsure=unsure, other_only=other, conflicts=self.conflicts,
+                    per_minute={m: (v[0] / v[1] if v[1] else 0.0) for m, v in sorted(per_min.items())})
+
+    def report(self):
+        st = self.stats()
+        h = max(st["frames_with_people"], 1)
+        q = lambda a: "n/a" if len(a) == 0 else f"{np.percentile(a, 10):.2f}-{np.percentile(a, 50):.2f}-{np.percentile(a, 90):.2f}"
+        lines = [f"reference check: threshold {self.thr:.2f} ({self.how}); gallery {len(self.gallery['names'])} shots + {self.grown} crops from the footage",
+                 f"  scores (10th-50th-90th percentile): your matches {q(self.pos)} (n={len(self.pos)}), other people seen with you {q(self.neg)} (n={len(self.neg)})",
+                 f"  you verified in {st['you'] / h:.0%} of frames with people, unsure {st['unsure'] / h:.0%}, only other people {st['other_only'] / h:.0%}; "
+                 f"{st['conflicts']} double matches resolved",
+                 "  verified per minute: " + " ".join(f"{m}:{v:.0%}" for m, v in st["per_minute"].items())]
+        if len(self.neg) and len(self.pos) and np.percentile(self.pos, 10) <= np.percentile(self.neg, 90):
+            lines.append("  WARNING: other people score like you. The ReID weights may not separate people (an ImageNet-only backbone does not); "
+                         "try a ReID-trained checkpoint, or --reid-input raw if your ONNX normalises by itself.")
+        return "\n".join(lines)
+
+    def plot(self, path):
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        fig, ax = plt.subplots(figsize=(11, 3.8))
+        cols = {1: ("#257de0", "you (verified)"), 0: ("#8a8a8a", "unsure"), -1: ("#f47230", "someone else")}
+        for lab, (c, name) in cols.items():
+            xs, ys = [], []
+            for t in self.tracklets:
+                for n, f in enumerate(t["samples"]):
+                    if int(t["label"][n]) == lab:
+                        xs.append(f / self.fps)
+                        ys.append(float(t["smooth"][n]))
+            ax.scatter(xs, ys, s=7, color=c, label=f"{name}: {len(xs)} checks", alpha=0.8, linewidths=0)
+        ax.axhline(self.thr, color="#191919", lw=1.0)
+        ax.text(0.5, self.thr + 0.01, f" threshold {self.thr:.2f}", fontsize=8.5, color="#191919", va="bottom")
+        ax.axhspan(self.thr - self.band, self.thr, color="#8a8a8a", alpha=0.12, lw=0)
+        ax.set_xlabel("time (s)", color="#666666"); ax.set_ylabel("similarity to your screenshots", color="#666666")
+        ax.set_title("Is the tracked person you? One check per second per person", loc="left", fontsize=11.5, fontweight="bold", color="#191919")
+        ax.legend(frameon=False, fontsize=8.5, loc="lower right", markerscale=2.5, ncol=3)
+        ax.grid(color="#e6e6e6", lw=0.6); ax.set_axisbelow(True)
+        for sp in ("top", "right"):
+            ax.spines[sp].set_visible(False)
+        fig.tight_layout()
+        fig.savefig(path, dpi=130, facecolor="white")
+        plt.close(fig)
+
+    def to_json(self):
+        st = self.stats()
+        return dict(threshold=self.thr, calibration=self.how, shots=self.gallery["names"], grown=self.grown,
+                    frames_with_people=st["frames_with_people"], you=st["you"], unsure=st["unsure"], other_only=st["other_only"], conflicts=st["conflicts"],
+                    verified_per_minute={str(m): round(v, 3) for m, v in st["per_minute"].items()})
+
+
+def match_reference(cands, fps, gallery, frame_source=None, embedder=None, cfg=None, cache=None, log=print):
+    """the athlete = the detections that keep matching the gallery of reference shots (checked about once a second)"""
+    cfg = cfg or IdCfg()
+    if not cfg.sample_hz:
+        cfg = replace(cfg, sample_hz=1.0)
+    tracklets, dets = prepare(cands, fps, frame_source, embedder, cfg, cache, log)
+    return ReferenceMatch(cands, fps, tracklets, dets, gallery, cfg).run(log)

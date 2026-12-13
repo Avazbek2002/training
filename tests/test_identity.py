@@ -197,6 +197,96 @@ def test_continuity_beats_appearance():
     assert len([c for c in off.clusters if c["present_s"] > 10]) == 2, "the shirt change should split the person when continuity is switched off"
 
 
+class ColourStub:
+    """stands in for OSNet: normalised mean colour of the torso crop plus noise"""
+    name = "stub"
+
+    def embed(self, crops):
+        E = np.array([c[60:180, 20:108].reshape(-1, 3).mean(0) for c in crops], np.float32)
+        E = np.concatenate([E, rng.normal(0, 5, (len(E), 5)).astype(np.float32)], 1)
+        return E / np.linalg.norm(E, axis=1, keepdims=True)
+
+
+def make_shots(d, cands, truth):
+    """four 'screenshots' of A cut out of the footage -> (locate stub keyed by image bytes)"""
+    keyed = {}
+    for n, t in enumerate((20, 90, 200, 330)):
+        j = truth[t].index("A")
+        k, s_ = cands[t][j]
+        img = np.full((H, W, 3), (150, 160, 150), np.uint8)
+        x0, x1 = int(k[5][0]), int(k[6][0])
+        cv2.rectangle(img, (min(x0, x1), int(k[5][1])), (max(x0, x1), int(k[11][1])), SHIRT["A"], -1)
+        cv2.rectangle(img, (int(k[11][0]), int(k[11][1])), (int(k[12][0]), int(k[15][1])), TROUS["A"], -1)
+        cv2.imwrite(str(d / f"shot{n}.png"), img)
+        keyed[cv2.imread(str(d / f"shot{n}.png")).tobytes()] = (k, s_)
+    return lambda im: keyed.get(im.tobytes())
+
+
+def test_reference_shots_pick_the_athlete():
+    names = ["A", "B", "C"]
+    cands, truth = scene(names)
+    d = Path(tempfile.mkdtemp())
+    locate = make_shots(d, cands, truth)
+    emb = ColourStub()
+    gal = ai.build_gallery(d, locate, emb, log=lambda *_: None)
+    assert len(gal["names"]) == 4 and gal["emb"].shape[0] == 4
+    ai.save_gallery(d / "g.npz", gal)
+    g2 = ai.load_gallery(d / "g.npz")
+    assert g2["names"] == gal["names"] and np.allclose(g2["emb"], gal["emb"])
+    rm = ai.match_reference(cands, FPS, gal, frame_source=painter(names, cands, truth), embedder=emb, cache=d / "desc_ref.npz", log=lambda *_: None)
+    kp, sc = rm.stream()
+    own = wrong = 0
+    for f in range(T):
+        for (k, s_), who in zip(cands[f], truth[f]):
+            if np.allclose(kp[f], k, equal_nan=True):
+                own += who == "A"
+                wrong += who != "A"
+    n_a = sum(w == "A" for ws in truth for w in ws)
+    assert wrong == 0, "someone else was accepted as the athlete"
+    assert own >= 0.9 * n_a, f"athlete verified in only {own} of {n_a} frames"
+    assert "reference check" in rm.report() and rm.stats()["you"] > 0
+    rm.plot(d / "ref.png")
+    assert (d / "ref.png").exists() and rm.to_json()["shots"]
+    # cached descriptors give the same answer without any video
+    again = ai.match_reference(cands, FPS, gal, frame_source=None, cache=d / "desc_ref.npz", log=lambda *_: None)
+    kp2, _ = again.stream()
+    assert np.allclose(kp, kp2, equal_nan=True)
+    # with a hand-set threshold nobody can pass
+    none = ai.match_reference(cands, FPS, gal, frame_source=None, cache=d / "desc_ref.npz", cfg=ai.IdCfg(ref_thr_override=1.5), log=lambda *_: None)
+    assert np.isnan(none.stream()[0]).all()
+
+
+def test_a_swap_inside_a_tracklet_becomes_a_gap():
+    """checks say 'you' for the first half and 'someone else' for the second: nothing is accepted around the change"""
+    fr = np.arange(0, 300)
+    tr = dict(frames=fr, idx={int(f): 0 for f in fr}, samples=list(range(0, 300, 10)), label=np.array([1] * 15 + [-1] * 15),
+              smooth=np.array([0.9] * 15 + [0.1] * 15), score=np.zeros(30), hist=np.zeros((30, 2 * ai.HIST_DIM)), emb=None)
+    cands = [[(np.zeros((17, 2), np.float32), np.ones(17, np.float32))] for _ in fr]
+    dets = [[dict(j=0, box=(0, 0, 1, 1), c=np.zeros(2), size=1.0)] for _ in fr]
+    rm = ai.ReferenceMatch(cands, 10.0, [tr], dets, dict(names=["x"], hist=np.zeros((1, 2 * ai.HIST_DIM)), emb=None), ai.IdCfg())
+    rm._label_frames()
+    lab = np.array([rm.label[(int(f), 0)][0] for f in fr])
+    assert (lab[:140] == 1).all() and (lab[151:] == -1).all() and (lab[141:150] == 0).all(), lab[135:156]
+    # a frame further than ref_trust_s from any check is not verified
+    tr2 = dict(tr, samples=[0, 10], label=np.array([1, 1]), smooth=np.array([0.9, 0.9]))
+    rm2 = ai.ReferenceMatch(cands, 10.0, [tr2], dets, rm.gallery, ai.IdCfg())
+    rm2._label_frames()
+    far = np.array([rm2.label[(int(f), 0)][0] for f in fr])
+    assert far[5] == 1 and far[200] == 0
+
+
+def test_embedder_input_conventions():
+    e = ai.OsnetEmbedder.__new__(ai.OsnetEmbedder)
+    e.preproc, e.hw = "raw", (ai.CROP_H, ai.CROP_W)
+    crop = np.full((ai.CROP_H, ai.CROP_W, 3), (10, 100, 200), np.uint8)
+    assert np.allclose(e._prep([crop])[0, :, 0, 0], [10, 100, 200]), "raw = BGR 0-255 untouched"
+    e.preproc = "imagenet"
+    x = e._prep([crop])[0, :, 0, 0]
+    assert abs(x[0] - ((200 / 255 - 0.485) / 0.229)) < 1e-4, "imagenet = RGB, /255, mean/std"
+    e.hw = (64, 32)
+    assert e._prep([crop]).shape == (1, 3, 64, 32), "crops are resized to the model's fixed input"
+
+
 def test_embedder_and_caches():
     names = ["A", "B", "C"]
     cands, truth = scene(names)
@@ -260,6 +350,22 @@ def test_video_and_cli():
     own = sum(1 for f in range(T) for (k, s_), who in zip(cands[f], truth[f]) if who == "A" and np.allclose(k2[f], k))
     wrong = sum(1 for f in range(T) for (k, s_), who in zip(cands[f], truth[f]) if who != "A" and np.allclose(k2[f], k))
     assert wrong == 0 and own >= 0.9 * sum(w == "A" for ws in truth for w in ws), (own, wrong)
+    # the same recording, but choosing the athlete from reference shots: caches written as the pose run would, then the CLI reads them
+    shots = d / "shots"
+    shots.mkdir()
+    locate = make_shots(shots, cands, truth)
+    gal = ai.build_gallery(shots, locate, ColourStub(), log=lambda *_: None)
+    ai.save_gallery(d / "reference_gallery.npz", gal)
+    ai.match_reference(cands, FPS, gal, frame_source=lambda need: ai.video_frames(d / "v.mp4", (0, 0, W, H), 3, need), embedder=ColourStub(),
+                       cache=d / "descriptors_ref.npz", log=lambda *_: None)
+    r = subprocess.run([sys.executable, "session_segmenter.py", "--keypoints", str(d / "keypoints.npz"), "--athlete-ref", str(shots), "--out", str(d / "o4"),
+                        "--overlay", "none", "--no-classify", "--no-tempo"], capture_output=True, text=True, timeout=600)
+    assert r.returncode == 0, r.stdout[-800:] + r.stderr[-800:]
+    assert "reference check" in r.stdout and (d / "o4" / "athlete_verification.png").exists(), r.stdout[-1500:]
+    k4 = np.load(d / "o4" / "keypoints.npz")["kp"]
+    own = sum(1 for f in range(T) for (k, s_), who in zip(cands[f], truth[f]) if who == "A" and np.allclose(k4[f], k))
+    wrong = sum(1 for f in range(T) for (k, s_), who in zip(cands[f], truth[f]) if who != "A" and np.allclose(k4[f], k))
+    assert wrong == 0 and own >= 0.9 * sum(w == "A" for ws in truth for w in ws), (own, wrong)
     r = subprocess.run([sys.executable, "session_segmenter.py", "--keypoints", str(d / "o2" / "keypoints.npz"), "--athlete", "3", "--out", str(d / "o3"),
                         "--overlay", "none", "--no-classify", "--no-tempo"], capture_output=True, text=True, timeout=600)
     assert r.returncode != 0 or "people found" in r.stdout          # o2 has no candidates.npz: a clear message, not a crash trace
@@ -272,6 +378,9 @@ if __name__ == "__main__":
     test_same_clothes_never_merge_when_together()
     test_twin_boxes_do_not_cut_tracklets()
     test_continuity_beats_appearance()
+    test_reference_shots_pick_the_athlete()
+    test_a_swap_inside_a_tracklet_becomes_a_gap()
+    test_embedder_input_conventions()
     test_embedder_and_caches()
     test_video_and_cli()
     print("identity tests passed")
