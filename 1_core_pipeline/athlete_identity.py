@@ -47,6 +47,9 @@ class IdCfg:
     min_overlap_frames: int = 3    # frames two tracklets must share to count as "seen together" (cannot-link)
     min_tracklet_frames: int = 4   # shorter tracklets (a crossing cuts them to 1-2 frames) are left unassigned: too little to recognise
     w_emb: float = 0.65            # weight of the ReID embedding in the combined similarity (colour gets the rest)
+    link_gap_s: float = 1.0        # a tracklet that starts this soon after another ended, right where it ended, is that person (if unique)
+    link_dist: float = 0.7         # ... within this many person sizes
+    thr_override: float = None     # merge threshold set by hand (--identity-threshold); None = calibrated on the footage
     thr_default: float = 0.70      # merge threshold when the footage gives no calibration (embedding + colour)
     thr_default_colour: float = 0.80   # ... colour only
     keep_thumbs: int = 2
@@ -64,7 +67,7 @@ def _det_info(k, s, conf):
     tor = [i for i in (5, 6, 11, 12) if vis[i]]
     c = k[tor].mean(0) if len(tor) >= 2 else pts.mean(0)
     return dict(c=c.astype(np.float64), size=float(max(np.hypot(*(hi - lo)), 1.0)), box=(float(lo[0]), float(lo[1]), float(hi[0]), float(hi[1])),
-                n=int(vis.sum()), q=float(s[vis].mean()))
+                n=int(vis.sum()), q=float(s[vis].mean()), k=k, vis=vis)
 
 
 def _iou(a, b):
@@ -88,11 +91,20 @@ def _dedupe(ds):
     -> (kept, dropped); a drop is remembered because two people standing one behind the other look exactly like a duplicate."""
     out, dropped = [], []
     for d in sorted(ds, key=lambda d: (-d["n"], -d["q"])):
-        if all(_iou(d["box"], o["box"]) < 0.8 for o in out):
+        twin = next((o for o in out if _iou(d["box"], o["box"]) >= 0.8), None)
+        if twin is None:
             out.append(d)
-        else:
+        elif not _same_pose(d, twin):                               # a different body at the same place: someone is hiding behind
             dropped.append(d)
     return sorted(out, key=lambda d: d["j"]), dropped
+
+
+def _same_pose(a, b, tol=0.02):
+    """two detections of ONE person (the detector's twin boxes) have the same joints; two people overlapping do not"""
+    both = a["vis"] & b["vis"]
+    if both.sum() < 5:
+        return False
+    return float(np.median(np.linalg.norm(a["k"][both] - b["k"][both], axis=1)) / max(a["size"], b["size"])) < tol
 
 
 def build_tracklets(cands, fps, cfg=None):
@@ -410,6 +422,8 @@ def calibrate(tracklets, cfg):
             if _overlap_frames(ta, tb) >= max(cfg.min_overlap_frames, 5):
                 neg.append(combined_sim(ta["hist"], ta["emb"], tb["hist"], tb["emb"], cfg))
     has_emb = any(t["emb"] is not None for t in tracklets)
+    if cfg.thr_override is not None:
+        return float(cfg.thr_override), np.array(pos), np.array(neg), "set by hand"
     thr = cfg.thr_default if has_emb else cfg.thr_default_colour
     how = "default (no calibration pairs in this footage)"
     if len(pos) >= 5 and len(neg) >= 3:
@@ -445,6 +459,7 @@ class Identities:
                 ta, tb = tr[use[a]], tr[use[b]]
                 S[a, b] = S[b, a] = combined_sim(ta["hist"], ta["emb"], tb["hist"], tb["emb"], cfg)
                 CL[a, b] = CL[b, a] = _seen_together(ta, tb, cfg.min_overlap_frames)
+        self._continuity(use, S, CL)
         members = {a: [a] for a in range(n)}
         M = S * np.outer(w, w)                                 # weighted sum of pairwise similarities between clusters
         W_ = w.copy()
@@ -480,16 +495,41 @@ class Identities:
                 self.cluster_of[i] = cid
         # clusters that are nearly similar enough to merge (so the user can add them with --athlete 1,4)
         self.close = []
-        if len(self.clusters) > 1:
-            for x in range(len(self.clusters)):
-                for y in range(x + 1, len(self.clusters)):
+        real = [x for x, c in enumerate(self.clusters) if c["present_s"] >= 15.0]
+        if len(real) > 1:
+            for xi, x in enumerate(real):
+                for y in real[xi + 1:]:
                     gx, gy = self.clusters[x]["tracklets"], self.clusters[y]["tracklets"]
                     if any(_seen_together(tr[i], tr[j], cfg.min_overlap_frames) for i in gx for j in gy):
                         continue
                     sims = [combined_sim(tr[i]["hist"], tr[i]["emb"], tr[j]["hist"], tr[j]["emb"], cfg) for i in gx[:8] for j in gy[:8]]
                     if sims and np.mean(sims) >= self.thr - 0.12:
                         self.close.append((self.clusters[x]["id"], self.clusters[y]["id"], float(np.mean(sims))))
+            self.close = sorted(self.close, key=lambda t: -t[2])[:6]
         return self
+
+    def _continuity(self, use, S, CL):
+        """B starts within link_gap_s after A ended, right where A ended, and nobody else could be A's continuation or B's origin
+        -> same person, whatever the appearance says (appearance changes with pose, view and light; motion does not)."""
+        tr, cfg, fps = self.tracklets, self.cfg, self.fps
+        edge = []
+        for a in use:
+            f0, f1 = int(tr[a]["frames"][0]), int(tr[a]["frames"][-1])
+            d0 = next(d for d in self.dets[f0] if d["j"] == tr[a]["idx"][f0])
+            d1 = next(d for d in self.dets[f1] if d["j"] == tr[a]["idx"][f1])
+            edge.append((f0, d0["c"], d0["size"], f1, d1["c"], d1["size"]))
+        n, gap = len(use), cfg.link_gap_s * fps
+        nxt = {i: [] for i in range(n)}
+        prv = {i: [] for i in range(n)}
+        for i in range(n):
+            for j in range(n):
+                g = edge[j][0] - edge[i][3]
+                if i != j and 0 < g <= gap and np.linalg.norm(edge[i][4] - edge[j][1]) / max(edge[i][5], edge[j][2]) <= cfg.link_dist:
+                    nxt[i].append(j)
+                    prv[j].append(i)
+        for i in range(n):
+            if len(nxt[i]) == 1 and len(prv[nxt[i][0]]) == 1 and not CL[i, nxt[i][0]]:
+                S[i, nxt[i][0]] = S[nxt[i][0], i] = 1.0
 
     # ---- choosing and extracting ------------------------------------------------------------------------------------------------
     def at(self, x, y, t_s):
@@ -642,30 +682,42 @@ def load_candidates(path):
 
 
 def save_descriptors(path, tracklets, embedder_name):
-    n_fr = np.array([len(t["frames"]) for t in tracklets], int)
-    n_sm = np.array([len(t["samples"]) for t in tracklets], int)
+    """one row per described detection (frame, joint-set index in that frame, histogram, embedding): independent of how tracklets are cut,
+    so a later change of the tracking does not invalidate it"""
+    sf, sj, hist, emb = [], [], [], []
     emb_dim = max([t["emb"].shape[1] for t in tracklets if t.get("emb") is not None] or [0])
-    np.savez_compressed(
-        path, n_fr=n_fr, n_sm=n_sm, frames=np.concatenate([t["frames"] for t in tracklets]) if tracklets else np.zeros(0, int),
-        j=np.concatenate([[t["idx"][int(f)] for f in t["frames"]] for t in tracklets]).astype(int) if tracklets else np.zeros(0, int),
-        samples=np.concatenate([t["samples"] for t in tracklets]).astype(int) if tracklets else np.zeros(0, int),
-        hist=np.concatenate([t["hist"] for t in tracklets]) if tracklets else np.zeros((0, 2 * HIST_DIM)),
-        emb=np.concatenate([t["emb"] if t.get("emb") is not None else np.zeros((len(t["samples"]), emb_dim), np.float32) for t in tracklets])
-        if emb_dim else np.zeros((0, 0), np.float32), has_emb=np.array([t.get("emb") is not None for t in tracklets], bool), embedder=embedder_name)
+    for t in tracklets:
+        for n, f in enumerate(t["samples"]):
+            sf.append(int(f))
+            sj.append(int(t["idx"][int(f)]))
+            hist.append(t["hist"][n])
+            if emb_dim:
+                emb.append(t["emb"][n] if t.get("emb") is not None else np.zeros(emb_dim, np.float32))
+    np.savez_compressed(path, fmt=2, sf=np.array(sf, np.int32), sj=np.array(sj, np.int32), hist=np.array(hist, np.float32).reshape(-1, 2 * HIST_DIM),
+                        emb=np.array(emb, np.float32).reshape(len(sf), emb_dim), has_emb=bool(emb_dim and any(t.get("emb") is not None for t in tracklets)),
+                        embedder=embedder_name)
 
 
 def load_descriptors(path):
+    """-> ({(frame, j): (hist, emb or None)}, embedder name). Reads the current format and the first one (per-tracklet arrays)."""
     d = np.load(path, allow_pickle=False)
-    out, o_f, o_s = [], 0, 0
-    for i, (nf, ns) in enumerate(zip(d["n_fr"], d["n_sm"])):
-        fr, js = d["frames"][o_f:o_f + nf], d["j"][o_f:o_f + nf]
-        hist = d["hist"][o_s:o_s + ns]
-        emb = d["emb"][o_s:o_s + ns] if bool(d["has_emb"][i]) and d["emb"].size else None
-        out.append(dict(frames=fr.astype(int), idx={int(f): int(j) for f, j in zip(fr, js)}, samples=d["samples"][o_s:o_s + ns].tolist(),
-                        hist=hist, emb=emb, thumbs=[]))
+    table = {}
+    if "fmt" in d.files:
+        has = bool(d["has_emb"])
+        for f, j, h, e in zip(d["sf"], d["sj"], d["hist"], d["emb"]):
+            table[(int(f), int(j))] = (h, e if has else None)
+        return table, str(d["embedder"])
+    n_fr, n_sm, frames, jj, samples, hist, emb, has_emb = (d[k] for k in ("n_fr", "n_sm", "frames", "j", "samples", "hist", "emb", "has_emb"))   # read each array once
+    o_f = o_s = 0
+    for i, (nf, ns) in enumerate(zip(n_fr, n_sm)):
+        idx = {int(f): int(j) for f, j in zip(frames[o_f:o_f + nf], jj[o_f:o_f + nf])}
+        has = bool(has_emb[i]) and emb.size
+        for n in range(ns):
+            f = int(samples[o_s + n])
+            table[(f, idx[f])] = (hist[o_s + n], emb[o_s + n] if has else None)
         o_f += nf
         o_s += ns
-    return out, str(d["embedder"])
+    return table, str(d["embedder"])
 
 
 # ----------------------------------------------------------------------------
@@ -681,12 +733,17 @@ def identify(cands, fps, W=None, H=None, frame_source=None, embedder=None, cfg=N
     if frame_source is None:
         if cache is None or not cache.exists():
             raise SystemExit("no video frames and no descriptor cache: run the pose pass (give the video) first")
-        loaded, name = load_descriptors(cache)
-        if len(loaded) != len(tracklets) or any(len(a["frames"]) != len(b["frames"]) for a, b in zip(loaded, tracklets)):
-            raise SystemExit("the descriptor cache does not match the candidates (different run?); re-run with the video")
-        for tr, ld in zip(tracklets, loaded):
-            tr.update(samples=ld["samples"], hist=ld["hist"], emb=ld["emb"], thumbs=[])
-        log(f"identity: descriptors from cache ({name})")
+        table, name = load_descriptors(cache)
+        got = 0
+        for tr in tracklets:
+            rows = [(int(f), table[(int(f), tr["idx"][int(f)])]) for f in tr["frames"] if (int(f), tr["idx"][int(f)]) in table]
+            tr.update(samples=[f for f, _ in rows], hist=np.array([r[0] for _, r in rows]).reshape(-1, 2 * HIST_DIM),
+                      emb=np.array([r[1] for _, r in rows], np.float32) if rows and rows[0][1][1] is not None else None, thumbs=[])
+            got += len(rows) > 0
+        long_ = sum(1 for t in tracklets if len(t["frames"]) >= cfg.min_tracklet_frames)
+        if table and got < 0.5 * min(long_, len(tracklets)):
+            raise SystemExit("the descriptor cache hardly matches these candidates (different run?); re-run with the video")
+        log(f"identity: descriptors from cache ({name}), {len(table)} described detections")
     else:
         describe(tracklets, dets, cands, frame_source, embedder, cfg, log)
         if cache is not None:

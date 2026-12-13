@@ -999,7 +999,7 @@ def pick_athlete(a, out, cands, meta, frame_source, desc_cache=None):
     if at is not None and len(at) != 3:
         sys.exit("--athlete-at needs x,y,t (fractions of the frame width and height, then seconds), e.g. 0.15,0.6,5")
     ident = ai.identify(cands, meta["fps"], meta["W"], meta["H"], frame_source=frame_source, embedder=emb,
-                        cache=desc_cache or (out / "descriptors.npz"))
+                        cfg=ai.IdCfg(thr_override=getattr(a, "identity_threshold", None)), cache=desc_cache or (out / "descriptors.npz"))
     ids = ident.choose(a.athlete, at)
     kp, sc, tid = ident.stream(ids)
     extra = {}
@@ -1112,6 +1112,8 @@ def main():
                          "(with --keypoints: re-choose from the cached candidates, no new pose run)")
     ap.add_argument("--athlete-at", help="x,y,t = the athlete is the person at this point of the frame (x, y as fractions 0-1 of width and "
                                          "height) at t seconds, e.g. 0.15,0.6,5")
+    ap.add_argument("--identity-threshold", type=float, help="appearance similarity above which two stretches of footage count as the same person "
+                                                              "(default: calibrated on the footage, ~0.65; lower merges more, e.g. 0.55)")
     ap.add_argument("--reid", default="auto", choices=["auto", "off", "osnet"],
                     help="appearance model for the identities: auto = OSNet if --reid-weights is given, else colour histograms only")
     ap.add_argument("--reid-weights", help="OSNet weights (.pt/.pth with torchreid installed, or .onnx), e.g. osnet_x1_0 trained on MSMT17")
@@ -1125,7 +1127,7 @@ def main():
         if "people_max" in d.files:
             _TRACK_INFO.update(people_max=int(d["people_max"]), switches_s=[float(x) for x in d["switches_s"]])
         cache_dir = Path(a.keypoints).resolve().parent
-        if a.athlete != "auto" or a.athlete_at:                       # choose another person from the cached candidates, no pose run
+        if a.athlete != "auto" or a.athlete_at or a.identity_threshold is not None:                       # choose another person from the cached candidates, no pose run
             if not (cache_dir / "candidates.npz").exists():
                 sys.exit(f"no candidates.npz next to {a.keypoints}: the pose run did not keep every person. Re-run pose on the video "
                          f"(default --athlete-mode identity saves them).")

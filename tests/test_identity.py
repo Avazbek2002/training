@@ -11,8 +11,8 @@ import athlete_identity as ai
 
 FPS, T, W, H = 10.0, 600, 640, 480
 rng = np.random.default_rng(3)
-SHIRT = {"A": (40, 40, 210), "B": (210, 90, 30), "C": (50, 190, 60), "D": (40, 40, 210)}       # BGR: A red, B blue, C green, D red like A
-TROUS = {"A": (60, 60, 60), "B": (230, 230, 230), "C": (40, 90, 130), "D": (60, 60, 60)}
+SHIRT = {"E": (40, 40, 210), "A": (40, 40, 210), "B": (210, 90, 30), "C": (50, 190, 60), "D": (40, 40, 210)}       # BGR: A red, B blue, C green, D red like A
+TROUS = {"E": (60, 60, 60), "A": (60, 60, 60), "B": (230, 230, 230), "C": (40, 90, 130), "D": (60, 60, 60)}
 
 
 def pose(cx, hip_y, ht, swing=0.0, squat=0.0):
@@ -43,6 +43,8 @@ def person_state(name, t):
         return np.interp(t, [30, 50], [640, 0]), 300, 225, 0.0, 0.0
     if name == "D":                                              # in red like A, next to A the whole time from t=10 to 60 (cannot-link test)
         return np.interp(t, [0, 60], [260, 430]), 300, 210, 0.0, 0.0
+    if name == "E":                                              # walks steadily left to right, changes shirt at 30 s, is not detected for 0.8 s there
+        return np.interp(t, [0, 60], [60, 580]), 300, 220, 0.0, 0.0
     raise KeyError(name)
 
 
@@ -56,6 +58,8 @@ def scene(names):
             if st is None or (n == "D" and t < 10):
                 continue
             if n == "A" and 31.0 <= t < 31.3:                    # short dropout of the athlete
+                continue
+            if n == "E" and 30.0 <= t < 30.8:                    # longer than the tracker bridges, shorter than the continuity window
                 continue
             cx, hy, ht, sw_, sq = st
             k = pose(cx, hy, ht, sw_, sq) + rng.normal(0, 1.2, (17, 2))
@@ -78,7 +82,8 @@ def painter(names, cands, truth):
             img = np.full((H, W, 3), (150, 160, 150), np.uint8)
             for (k, s), who in zip(cands[t], truth[t]):
                 x0, x1 = int(k[5][0]), int(k[6][0])
-                cv2.rectangle(img, (min(x0, x1), int(k[5][1])), (max(x0, x1), int(k[11][1])), SHIRT[who], -1)
+                shirt = ((40, 40, 210) if t < 300 else (210, 90, 30)) if who == "E" else SHIRT[who]
+                cv2.rectangle(img, (min(x0, x1), int(k[5][1])), (max(x0, x1), int(k[11][1])), shirt, -1)
                 cv2.rectangle(img, (int(k[11][0]), int(k[11][1])), (int(k[12][0]), int(k[15][1])), TROUS[who], -1)
             yield t, img
     return src
@@ -164,6 +169,34 @@ def test_same_clothes_never_merge_when_together():
     assert ident.close or len(ident.clusters) >= 2
 
 
+def test_twin_boxes_do_not_cut_tracklets():
+    """the detector often returns the same person twice (identical joints); that must not look like 'someone hiding behind'"""
+    cands, truth = scene(["A"])
+    for f in range(0, T, 3):
+        if not cands[f]:
+            continue
+        k, s_ = cands[f][0]
+        cands[f].append((k.copy() + 0.3, s_.copy()))
+        truth[f].append("A")
+    tr, dets = ai.build_tracklets(cands, FPS)
+    assert len(tr) == 1, f"twin detections cut the athlete into {len(tr)} tracklets"
+    # two different bodies on top of each other are NOT twins
+    cands2, truth2 = scene(["A", "D"])
+    tr2, _ = ai.build_tracklets(cands2, FPS)
+    purity(ai.Identities(cands2, FPS, tr2, [], ai.IdCfg(), W, H), truth2)
+
+
+def test_continuity_beats_appearance():
+    """the same person, steady motion, a 0.8 s detection gap and a new shirt: appearance says 'someone else', continuity says 'same person'"""
+    names = ["E"]
+    cands, truth = scene(names)
+    ident = ai.identify(cands, FPS, W, H, frame_source=painter(names, cands, truth), log=lambda *_: None)
+    big = [c for c in ident.clusters if c["present_s"] > 10]
+    assert len(big) == 1, [(c["id"], round(c["present_s"])) for c in ident.clusters]
+    off = ai.identify(cands, FPS, W, H, frame_source=painter(names, cands, truth), cfg=ai.IdCfg(link_dist=0.0), log=lambda *_: None)
+    assert len([c for c in off.clusters if c["present_s"] > 10]) == 2, "the shirt change should split the person when continuity is switched off"
+
+
 def test_embedder_and_caches():
     names = ["A", "B", "C"]
     cands, truth = scene(names)
@@ -237,6 +270,8 @@ if __name__ == "__main__":
     test_upright_crop()
     test_tracklets_and_identities()
     test_same_clothes_never_merge_when_together()
+    test_twin_boxes_do_not_cut_tracklets()
+    test_continuity_beats_appearance()
     test_embedder_and_caches()
     test_video_and_cli()
     print("identity tests passed")
