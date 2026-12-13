@@ -8,9 +8,11 @@ grouped CV,V0 + context (50/50),0.996,0.997
 grouped CV,upper only (both-active),0.855,0.849
 grouped CV,lower only (both-active),0.405,0.426
 grouped CV,S1 hinge halves + context(5)  [= before segments],0.996,0.997
-grouped CV,"S2 + segments in the halves and a body half, context(5)  [new default]",0.997,0.998
+grouped CV,"S2 + segments in the halves and a body half, context(5)  ",0.997,0.998
 grouped CV,"S3 segments only (trunk + body line), pattern",0.946,0.951
 grouped CV,"S4 pattern only, 3 halves with segments",0.961,0.959
+grouped CV,S5 = S2 with left/right asymmetry in the context (7 values)  [new default],0.996,0.997
+grouped CV,S6 hinge halves + context(7),0.997,0.997
 leave-variant-out,"V0 raw curves, max of halves  (as proposed)",0.569,0.565
 leave-variant-out,"V1 gated curves, max",0.499,0.493
 leave-variant-out,"V2 gated, both-active only, max",0.577,0.576
@@ -20,9 +22,11 @@ leave-variant-out,V0 + context (50/50),0.887,0.886
 leave-variant-out,upper only (both-active),0.518,0.513
 leave-variant-out,lower only (both-active),0.166,0.174
 leave-variant-out,S1 hinge halves + context(5)  [= before segments],0.887,0.886
-leave-variant-out,"S2 + segments in the halves and a body half, context(5)  [new default]",0.892,0.888
+leave-variant-out,"S2 + segments in the halves and a body half, context(5)  ",0.892,0.888
 leave-variant-out,"S3 segments only (trunk + body line), pattern",0.59,0.587
 leave-variant-out,"S4 pattern only, 3 halves with segments",0.74,0.737
+leave-variant-out,S5 = S2 with left/right asymmetry in the context (7 values)  [new default],0.919,0.928
+leave-variant-out,S6 hinge halves + context(7),0.893,0.904
 unseen azimuths,"V0 raw curves, max of halves  (as proposed)",0.713,0.719
 unseen azimuths,"V1 gated curves, max",0.606,0.611
 unseen azimuths,"V2 gated, both-active only, max",0.723,0.73
@@ -32,9 +36,11 @@ unseen azimuths,V0 + context (50/50),0.911,0.918
 unseen azimuths,upper only (both-active),0.695,0.7
 unseen azimuths,lower only (both-active),0.336,0.353
 unseen azimuths,S1 hinge halves + context(5)  [= before segments],0.911,0.918
-unseen azimuths,"S2 + segments in the halves and a body half, context(5)  [new default]",0.924,0.931
+unseen azimuths,"S2 + segments in the halves and a body half, context(5)  ",0.924,0.931
 unseen azimuths,"S3 segments only (trunk + body line), pattern",0.883,0.892
 unseen azimuths,"S4 pattern only, 3 halves with segments",0.869,0.877
+unseen azimuths,S5 = S2 with left/right asymmetry in the context (7 values)  [new default],0.967,0.968
+unseen azimuths,S6 hinge halves + context(7),0.961,0.96
 both,"V0 raw curves, max of halves  (as proposed)",0.445,0.455
 both,"V1 gated curves, max",0.361,0.368
 both,"V2 gated, both-active only, max",0.455,0.467
@@ -44,6 +50,8 @@ both,V0 + context (50/50),0.777,0.784
 both,upper only (both-active),0.408,0.418
 both,lower only (both-active),0.131,0.137
 both,S1 hinge halves + context(5)  [= before segments],0.777,0.784
-both,"S2 + segments in the halves and a body half, context(5)  [new default]",0.79,0.795
+both,"S2 + segments in the halves and a body half, context(5)  ",0.79,0.795
 both,"S3 segments only (trunk + body line), pattern",0.534,0.533
 both,"S4 pattern only, 3 halves with segments",0.623,0.63
+both,S5 = S2 with left/right asymmetry in the context (7 values)  [new default],0.821,0.828
+both,S6 hinge halves + context(7),0.81,0.815

@@ -62,6 +62,18 @@ variant. Dragon flag recall on an unseen variant: 0.97 -> 1.00 with context, 0.6
 shoulder hinge also moves, because the hands stay on the bar, so hinge angles alone already separate it; the body-line angle is the
 stronger signal for a free-hanging or flat-body move that this bank does not yet contain.)
 
+## Left/right asymmetry (archer pull-up)
+
+The two sides used to be averaged everywhere. The classifier context now has two more values, computed in frontal/oblique views only
+(side-on views give neutral values, because one arm hides the other): the elbow range difference between the arms (0 = both move
+equally, 1 = one arm static) and their correlation (1 = in step, <= 0 = taking turns). An arm pointing at the camera has an unstable
+2D elbow angle, so asymmetry stays neutral unless both arms are seen at length and one of them moves. `halves_knn.py`, 8 exercises:
+unseen variant / unseen azimuths / both unseen 0.892 / 0.924 / 0.790 -> 0.919 / 0.967 / 0.821; pull-up recall on an unseen variant
+0.19 -> 0.69, archer pull-up 0.95 -> 0.77 (the confusion moves, it does not vanish; the templates are perfectly symmetric or perfectly
+one-sided, so this is optimistic). In the segmenter, set detection falls back to each arm alone when the pooled arms are not
+periodic (`Cfg.per_arm`; no effect on any synthetic case so far, because loosening the drift limit was enough), and the primary angle
+follows the moving side when one arm moves less than 60 % of the other.
+
 ## Upper/lower-body pattern kNN (`halves_knn.py`)
 
 Separate shape distance for upper (elbow, shoulder) and lower (hip, knee) curves, absolute angles ignored, combined by the max of the
@@ -79,7 +91,7 @@ cycles (the segmenter's own rep windows omit the rest ends and would not match t
 `bank/reference_bank.npz` (rebuilt by `make_bank.py`, 6.8 MB, committed).
 
 Pipeline-level check on synthetic keypoints (animation -> projection -> noise -> segmenter -> classifier, one 5-rep set per run):
-- bank as shipped, camera 0/45/90 deg: 49 of 51 runs detected a set, all 49 named correctly (48 with exactly 5 reps)
-- held out: the variant removed from the bank, camera 22/67/112/157 deg, 5 deg elevation: 66 of 68 detected, 59 correct
+- bank as shipped, camera 0/45/90 deg: 50 of 51 runs detected a set, all 50 named correctly (49 with exactly 5 reps)
+- held out: the variant removed from the bank, camera 22/67/112/157 deg, 5 deg elevation: 67 of 68 detected, 61 correct
   (all 8 dragon flag runs right, but the other variant, full or tuck, stays in the bank, so that is an optimistic test).
   All 7 errors are pull-ups named archer pull-up (reported with "high" confidence), so the confidence is not calibrated.

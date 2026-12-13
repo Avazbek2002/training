@@ -48,3 +48,27 @@ raw = np.random.default_rng(0).random((12, 4, xc.NP)).astype(np.float32)
 b = xc.Bank(raw, np.zeros((12, 5), np.float32), np.array(["a"] * 6 + ["b"] * 6), np.array(["v"] * 12), np.zeros(12), np.zeros(5), np.ones(5))
 assert set(b.halves) == {"up", "lo"} and len(xc.score_rep(np.random.default_rng(1).random((9, xc.NP)), np.zeros(5, np.float32), b)) == 12
 print("segment orientation tests pass")
+
+# left/right elbow asymmetry in the context (7 values): both arms bend together / one arm bends / arms take turns / side-on
+def arms(eL, eR, sw=0.8):
+    """frontal skeleton, shoulders sw torso apart; arm segments 0.5 torso long; eL, eR = elbow interior angles (deg) per frame"""
+    T = len(eL); K = np.zeros((T, 17, 2))
+    K[:, 5], K[:, 6] = [-sw / 2, 0], [sw / 2, 0]; K[:, 11], K[:, 12] = [-0.1, 1], [0.1, 1]
+    for (s, e, w, sx), a in ((((5, 7, 9, -sw / 2)), eL), ((6, 8, 10, sw / 2), eR)):
+        K[:, e] = np.stack([np.full(T, sx), np.full(T, -0.5)], 1)              # elbow above the shoulder
+        ang = np.radians(a)                                                     # forearm bends back from the upper arm by (180 - a)
+        K[:, w] = K[:, e] + 0.5 * np.stack([np.sin(np.radians(180 - a)), np.cos(np.radians(180 - a))], 1) * [1, 1]
+    return K
+t = np.linspace(0, 4 * np.pi, 120)
+bend = 110 + 60 * np.cos(t)                      # elbow 50..170
+still = np.full(120, 170.0)
+for name, (eL, eR), want in (("both in step", (bend, bend), (0, 1)), ("one arm only", (bend, still), (1, 0)),
+                             ("taking turns", (bend, 110 - 60 * np.cos(t)), (0, -1))):
+    c = xc.context(arms(eL, eR))
+    assert c.shape == (7,), c.shape
+    assert abs(c[5] - want[0]) < 0.25 and abs(c[6] - want[1]) < 0.25, (name, c[5:], want)
+c = xc.context(arms(bend, still, sw=0.2))
+assert abs(c[5]) < 1e-6 and abs(c[6] - 1) < 1e-6, "side-on: both arms look alike, so the asymmetry stays neutral"
+c = xc.context(arms(still, still))
+assert abs(c[5]) < 1e-6 and abs(c[6] - 1) < 1e-6, "no arm moves: neutral"
+print("asymmetry context tests pass")

@@ -1,18 +1,18 @@
 {
  "grouped CV": {
   "per_class": {
-   "archer_pullup": 0.999,
+   "archer_pullup": 0.998,
    "dragon_flag": 0.989,
    "handstand_pushup": 1.0,
    "muscleup": 0.999,
-   "pistol": 0.92,
-   "pullup": 0.998,
+   "pistol": 0.921,
+   "pullup": 0.999,
    "pushup": 0.993,
    "squat": 0.986
   },
   "per_azimuth": {
-   "0": 0.927,
-   "45": 0.999,
+   "0": 0.928,
+   "45": 0.998,
    "90": 1.0,
    "135": 1.0,
    "180": 0.966,
@@ -23,67 +23,67 @@
  },
  "leave-variant-out": {
   "per_class": {
-   "archer_pullup": 0.797,
+   "archer_pullup": 0.782,
    "dragon_flag": 0.897,
    "handstand_pushup": 1.0,
    "muscleup": 0.655,
-   "pistol": 0.615,
-   "pullup": 0.151,
+   "pistol": 0.616,
+   "pullup": 0.206,
    "pushup": 0.994,
    "squat": 0.93
   },
   "per_azimuth": {
-   "0": 0.672,
-   "45": 0.76,
-   "90": 0.799,
-   "135": 0.734,
-   "180": 0.701,
-   "225": 0.776,
-   "270": 0.845,
-   "315": 0.772
+   "0": 0.685,
+   "45": 0.754,
+   "90": 0.809,
+   "135": 0.732,
+   "180": 0.705,
+   "225": 0.779,
+   "270": 0.846,
+   "315": 0.781
   }
  },
  "unseen azimuths": {
   "per_class": {
-   "archer_pullup": 0.96,
-   "dragon_flag": 0.945,
+   "archer_pullup": 0.976,
+   "dragon_flag": 0.944,
    "handstand_pushup": 1.0,
-   "muscleup": 0.887,
-   "pistol": 0.897,
+   "muscleup": 0.884,
+   "pistol": 0.891,
    "pullup": 0.993,
    "pushup": 0.979,
    "squat": 0.912
   },
   "per_azimuth": {
-   "0": 0.736,
-   "45": 0.988,
+   "0": 0.735,
+   "45": 0.992,
    "90": 1.0,
-   "135": 0.979,
-   "180": 0.899,
-   "225": 0.986,
+   "135": 0.987,
+   "180": 0.898,
+   "225": 0.987,
    "270": 1.0,
-   "315": 0.992
+   "315": 0.993
   }
  },
  "both": {
   "per_class": {
-   "archer_pullup": 0.807,
-   "dragon_flag": 0.889,
+   "archer_pullup": 0.791,
+   "dragon_flag": 0.887,
    "handstand_pushup": 1.0,
-   "muscleup": 0.485,
-   "pistol": 0.605,
-   "pullup": 0.164,
-   "pushup": 0.75,
-   "squat": 0.896
+   "muscleup": 0.479,
+   "pistol": 0.598,
+   "pullup": 0.266,
+   "pushup": 0.754,
+   "squat": 0.906
   },
   "per_azimuth": {
-   "0": 0.596,
+   "0": 0.599,
    "45": 0.718,
-   "90": 0.766,
-   "135": 0.672,
-   "180": 0.646,
+   "90": 0.78,
+   "135": 0.675,
+   "180": 0.674,
    "225": 0.732,
-   "270": 0.794,
+   "270": 0.819,
    "315": 0.722
   }
  }

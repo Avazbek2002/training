@@ -4,7 +4,7 @@ grouped CV,shape only,0.982,0.981,6800
 grouped CV,shape + participation,0.99,0.989,6800
 grouped CV,shape + part + harm + lag,0.987,0.987,6800
 grouped CV,everything incl. absolute,0.994,0.993,6800
-grouped CV,context only,0.986,0.987,6800
+grouped CV,context only,0.99,0.99,6800
 grouped CV,pattern + context,0.986,0.985,6800
 grouped CV,absolute + context,0.991,0.991,6800
 leave-variant-out,absolute only (rom+level),0.821,0.811,6800
@@ -12,22 +12,22 @@ leave-variant-out,shape only,0.718,0.716,6800
 leave-variant-out,shape + participation,0.743,0.742,6800
 leave-variant-out,shape + part + harm + lag,0.749,0.747,6800
 leave-variant-out,everything incl. absolute,0.78,0.78,6800
-leave-variant-out,context only,0.967,0.968,6800
-leave-variant-out,pattern + context,0.757,0.755,6800
-leave-variant-out,absolute + context,0.832,0.823,6800
+leave-variant-out,context only,0.974,0.974,6800
+leave-variant-out,pattern + context,0.761,0.76,6800
+leave-variant-out,absolute + context,0.831,0.822,6800
 unseen azimuths,absolute only (rom+level),0.909,0.908,6800
 unseen azimuths,shape only,0.926,0.923,6800
 unseen azimuths,shape + participation,0.935,0.931,6800
 unseen azimuths,shape + part + harm + lag,0.937,0.936,6800
 unseen azimuths,everything incl. absolute,0.957,0.955,6800
-unseen azimuths,context only,0.981,0.981,6800
-unseen azimuths,pattern + context,0.948,0.947,6800
-unseen azimuths,absolute + context,0.963,0.962,6800
+unseen azimuths,context only,0.966,0.965,6800
+unseen azimuths,pattern + context,0.949,0.947,6800
+unseen azimuths,absolute + context,0.961,0.96,6800
 both,absolute only (rom+level),0.713,0.701,6800
 both,shape only,0.649,0.637,6800
 both,shape + participation,0.709,0.699,6800
 both,shape + part + harm + lag,0.679,0.671,6800
 both,everything incl. absolute,0.724,0.717,6800
-both,context only,0.963,0.963,6800
-both,pattern + context,0.706,0.699,6800
-both,absolute + context,0.774,0.764,6800
+both,context only,0.944,0.942,6800
+both,pattern + context,0.715,0.71,6800
+both,absolute + context,0.772,0.761,6800

@@ -95,6 +95,7 @@ def main():
     if seg:                                                       # bank with the 5 segment-orientation channels
         sU9, sL9, sB9 = half_sim(raw, (0, 1, 8)), half_sim(raw, (2, 3, 6, 7)), half_sim(raw, (4, 5))
         pat9 = np.maximum(np.maximum(sU9, sL9), sB9)
+        s_ctx7 = ctx_sim(slice(0, 7)) if d["ctx"].shape[1] >= 7 else None     # + left/right elbow asymmetry
     variants = {
         "V0 raw curves, max of halves  (as proposed)": np.maximum(sU0, sL0),
         "V1 gated curves, max": np.maximum(sU1, sL1),
@@ -108,10 +109,13 @@ def main():
     if seg:
         variants.update({
             "S1 hinge halves + context(5)  [= before segments]": 0.5 * np.maximum(sU0, sL0) + 0.5 * s_ctx,
-            "S2 + segments in the halves and a body half, context(5)  [new default]": 0.5 * pat9 + 0.5 * s_ctx,
+            "S2 + segments in the halves and a body half, context(5)  ": 0.5 * pat9 + 0.5 * s_ctx,
             "S3 segments only (trunk + body line), pattern": sB9,
             "S4 pattern only, 3 halves with segments": pat9,
         })
+        if s_ctx7 is not None:
+            variants.update({"S5 = S2 with left/right asymmetry in the context (7 values)  [new default]": 0.5 * pat9 + 0.5 * s_ctx7,
+                             "S6 hinge halves + context(7)": 0.5 * np.maximum(sU0, sL0) + 0.5 * s_ctx7})
     rng = np.random.default_rng(args.seed)
     out = Path(args.bank).parent / "eval"; out.mkdir(exist_ok=True)
     rows, per_class = [], {}

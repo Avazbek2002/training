@@ -62,6 +62,7 @@ class Cfg:
     amp_hi: float = 0.06           # RMS displacement PER JOINT along that axis, torso units
     amp_lo: float = 0.045
     split_groups: bool = True      # analyse upper and lower body separately (False = one PCA over all joints)
+    per_arm: bool = True           # when the two arms pooled are not periodic, try each arm alone (asymmetric moves: archer pull-ups)
     max_drift: float = 1.0         # horizontal travel inside a window, torso units (walking is ~4)
     max_drift_fixed: float = 2.5   # ... but with the hands fixed on a bar the body may swing sideways further (archer pull-ups travel ~1)
     hand_fixed: float = 0.20       # a wrist wanders < this (torso units) => "hands fixed"
@@ -157,15 +158,29 @@ def window_features(Pf, valid, fps, cfg):
         r = dict(i=s0, t=(s0 + W / 2) / fps, vfrac=float(valid[seg].mean()), ac=0.0, period=0.0, var=0.0, amp=0.0,
                  drift=0.0, hand=9.0, feet=-9.0, v=None, group=next(iter(groups)), g={})
         if r["vfrac"] >= 0.8:
-            for name, idx in groups.items():                                      # one analysis per body group
+            def stats(idx):                                                         # periodicity of the motion of these keypoints
                 X = Pf[seg][:, idx, :].reshape(W, -1)
                 X = X - X.mean(0)
                 X = X - tt * (X * tt).sum(0) / (tt ** 2).sum()                    # remove linear trend
                 U, sv, Vt = np.linalg.svd(X, full_matrices=False)
                 x = U[:, 0] * sv[0]
                 ac, lag = _autocorr_peak(x, kmin, kmax)
-                r["g"][name] = dict(ac=ac, period=lag / fps, var=float(sv[0] ** 2 / max((sv ** 2).sum(), 1e-12)),
-                                    amp=float(x.std() / np.sqrt(len(idx))), v=Vt[0])
+                return dict(ac=ac, period=lag / fps, var=float(sv[0] ** 2 / max((sv ** 2).sum(), 1e-12)),
+                            amp=float(x.std() / np.sqrt(len(idx))), v=Vt[0])
+            for name, idx in groups.items():                                      # one analysis per body group
+                r["g"][name] = stats(idx)
+            if cfg.per_arm and "upper" in groups:
+                gu, up = r["g"]["upper"], groups["upper"]
+                if not (gu["ac"] >= cfg.ac_lo and gu["var"] >= cfg.var_lo and gu["amp"] >= cfg.amp_lo):
+                    # the two arms pooled are not periodic: an asymmetric movement (archer pull-up) can still be periodic ONE arm at a time
+                    for arm in ((5, 7, 9), (6, 8, 10)):
+                        st = stats(list(arm))
+                        if st["ac"] >= cfg.ac_hi and st["var"] >= cfg.var_hi and st["amp"] >= cfg.amp_hi and st["ac"] > gu["ac"]:
+                            v = np.zeros(2 * len(up))                               # embed the arm's axis in the full upper-body vector
+                            for k, kp in enumerate(arm):
+                                v[2 * up.index(kp):2 * up.index(kp) + 2] = st["v"][2 * k:2 * k + 2]
+                            st["v"], gu = v, st
+                    r["g"]["upper"] = gu
             # the group with the cleanest periodicity represents the window (amplitude must be real, not noise)
             best = max(r["g"], key=lambda n: r["g"][n]["ac"] * r["g"][n]["var"] * (r["g"][n]["amp"] >= cfg.amp_lo))
             r.update(group=best, **{k: r["g"][best][k] for k in ("ac", "period", "var", "amp", "v")})
@@ -459,6 +474,10 @@ def analyse_set(Pf, seg, rows, fps, cfg, log=None):
         for tri in (L, R):
             sa.append(angle3(Pf[a:b, tri[0]], Pf[a:b, tri[1]], Pf[a:b, tri[2]]))
         ang = np.nanmean(sa, 0)
+        if cov.sum() > 5:                                   # one arm / leg doing the work (one-sided archer pull-up): follow the moving side
+            pr = [float(np.nanpercentile(q[cov], 95) - np.nanpercentile(q[cov], 5)) for q in sa]
+            if min(pr) < 0.6 * max(pr):
+                ang = sa[int(np.argmax(pr))]
         corr = abs(np.corrcoef(ang[cov], x[cov])[0, 1]) if cov.sum() > 5 and np.std(ang[cov]) > 1e-6 else 0
         score = corr * float(np.ptp(ang[cov])) if cov.any() else 0
         if corr >= 0.5 and (best is None or score > best[0]):

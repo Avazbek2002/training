@@ -10,7 +10,7 @@ Every rep of a set is turned into a signature from 9 2D angle channels:
     The phone is assumed level (landscape/portrait, no roll). The angle is unsigned, so a mirrored video gives the same numbers.
   * the rep's curves, phase-normalised to 64 samples and min-max scaled per channel (the PATTERN, not the absolute angles)
   * a context vector from the keypoints: trunk verticality, hand height, ankle height (what the curves cannot tell, e.g. a
-    pull-up from a handstand push-up)
+    pull-up from a handstand push-up) and the left/right elbow asymmetry (pull-up vs archer pull-up)
 and compared with a reference bank of synthetic reps (4_synthetic/make_bank.py: parametric 3D templates, projected from many
 camera angles, with tempo / body-size / noise variation).
 
@@ -112,15 +112,30 @@ def signature(ang):
 
 
 def context(K):
-    """K: (T,17,2) keypoints, y down (pixels or torso units) -> 5 image-plane values:
+    """K: (T,17,2) keypoints, y down (pixels or torso units) -> 7 image-plane values:
     trunk verticality mean and range (+1 shoulders straight above hips, -1 inverted, 0 horizontal), hand height above the
-    shoulders mean and range (torso lengths), ankle height above the hips mean."""
+    shoulders mean and range (torso lengths), ankle height above the hips mean,
+    left/right arm asymmetry: range difference (0 = both arms move equally, 1 = one arm static) and left-right correlation
+    (1 = in step, <= 0 = taking turns or one arm static). The two arms are indistinguishable from the side, so side-on views give
+    the neutral values (0, 1)."""
     msh, mhp = (K[:, 5] + K[:, 6]) / 2, (K[:, 11] + K[:, 12]) / 2
     tor = np.linalg.norm(msh - mhp, axis=-1) + 1e-6
     trunk = (mhp[:, 1] - msh[:, 1]) / tor
     hand = (msh[:, 1] - (K[:, 9, 1] + K[:, 10, 1]) / 2) / tor
     ank = (mhp[:, 1] - (K[:, 15, 1] + K[:, 16, 1]) / 2) / tor
-    return np.array([trunk.mean(), np.ptp(trunk), hand.mean(), np.ptp(hand), ank.mean()], np.float32)
+    sw = float(np.median(np.linalg.norm(K[:, 5] - K[:, 6], axis=-1)) / np.median(tor))
+    rd, cc = 0.0, 1.0
+    if sw >= 0.5:
+        # elbow angle of each arm. A 2D elbow angle is only meaningful while both arm segments are seen at some length: an arm pointing
+        # at the camera (squat, front view) gives a wildly unstable angle, so such arms stay neutral.
+        seen = [float(np.median(np.minimum(np.linalg.norm(K[:, s_] - K[:, e_], axis=-1), np.linalg.norm(K[:, e_] - K[:, w_], axis=-1))) / np.median(tor))
+                for s_, e_, w_ in ((5, 7, 9), (6, 8, 10))]
+        eL, eR = angle3(K, JOINTS["elbow"][0]), angle3(K, JOINTS["elbow"][1])
+        pL, pR = float(np.ptp(eL)), float(np.ptp(eR))
+        if min(seen) >= 0.3 and max(pL, pR) >= 15:             # both arms seen at length and one of them moves
+            rd = abs(pL - pR) / max(pL, pR)
+            cc = float(np.corrcoef(eL, eR)[0, 1]) if min(pL, pR) >= 10 and len(eL) > 3 else 0.0
+    return np.array([trunk.mean(), np.ptp(trunk), hand.mean(), np.ptp(hand), ank.mean(), rd, cc], np.float32)
 
 
 # ------------------------------------------------------------------------------------------------ bank
@@ -170,7 +185,7 @@ def _half_sim(q, bank_flat, bank_n):
 def score_rep(sig_raw, ctx, bank):
     """-> (N,) score of one query rep against every bank rep"""
     pat = np.max([_half_sim(sig_raw[list(ix)], bank.flat[h], bank.norm[h]) for h, ix in bank.halves.items()], axis=0)
-    c = (ctx - bank.ctx_mean) / bank.ctx_std
+    c = (ctx[:bank.ctx.shape[1]] - bank.ctx_mean) / bank.ctx_std        # an older bank has fewer context values
     sc = np.clip(1 - np.sqrt(((bank.ctx - c) ** 2).mean(1)) / D_CTX, 0, 1)
     return 0.5 * pat + 0.5 * sc
 
