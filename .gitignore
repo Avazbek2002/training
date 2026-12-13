@@ -15,3 +15,11 @@ run_all.log
 4_synthetic/projections/*/*/kp2d.npy
 4_synthetic/projections/*/*/joints3d.npy
 4_synthetic/bank/bank.npz
+
+# ReID weights and personal reference shots stay local (large / private)
+weights/osnet/*
+!weights/osnet/README.md
+!weights/osnet/.gitkeep
+athlete_shots/*
+!athlete_shots/README.md
+!athlete_shots/.gitkeep
