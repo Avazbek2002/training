@@ -1089,6 +1089,8 @@ def main():
         if bank is not None:
             for s_ in res["sets"]:
                 s_["exercise"] = xc.classify_set(res, s_, bank)
+                if s_["exercise"].get("exercise") == "archer_pullup":      # one rep above = one left+right cycle when the arms alternate
+                    s_["exercise"]["arms"] = xc.arm_counts(res, s_)
     if a.tension and res["sets"]:
         try:
             import physics as ph
@@ -1143,6 +1145,10 @@ def main():
                 print(f"        note: {X_['note']}")
         elif X_:
             print(f"      exercise: not classified ({X_.get('note')})")
+        if X_ and X_.get("arms"):
+            A_ = X_["arms"]
+            print(f"      arms: left {A_['left']} + right {A_['right']} = {A_['single_arm_pulls']} single-arm pulls"
+                  + (f"  (the {s['summary']['reps']} reps above are left+right cycles)" if A_["alternating"] else "  (the arms do not alternate: one-sided or both at once)"))
         for k_, d_ in sorted(s.get("tension", {}).get("groups", {}).items(), key=lambda kv: -kv[1]["load_share_pct"])[:3]:
             print(f"      {d_['muscles'].split(' (')[0]:22s} {d_['load_share_pct']:5.1f}% of load, tension {d_['tension_s']:5.1f}s "
                   f"(high {d_['high_s']}s)")

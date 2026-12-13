@@ -207,6 +207,29 @@ def rep_features(Pf, sc, i0, i1):
     return ang, context(seg), ratio, side
 
 
+def arm_counts(res, s, min_prom=30.0):
+    """Single-arm pulls of a set, for exercises where the two arms work in turn (archer pull-up): count the elbow dips of each arm
+    on its own. The segmenter's rep count is one per left+right cycle, so n cycles = about 2n single-arm pulls when alternating.
+    -> dict(left, right, single_arm_pulls, alternating) or None when the set has too few reps to tell."""
+    from scipy.signal import find_peaks
+    reps, fps, Pf = s["reps"], res["fps"], res["Pf"]
+    if len(reps) < 2:
+        return None
+    T = float(np.median(np.diff([r["peak_s"] for r in reps])))
+    i0 = max(0, int(round((reps[0]["peak_s"] - T) * fps)))             # the first arm of the first cycle comes before the first peak
+    i1 = min(len(Pf), int(round((reps[-1]["peak_s"] + 0.25 * T) * fps)) + 1)
+    out, times = {}, {}
+    for side, trip in (("left", JOINTS["elbow"][0]), ("right", JOINTS["elbow"][1])):
+        a = angle3(Pf[i0:i1], trip)
+        a = np.where(np.isfinite(a), a, np.nanmedian(a))
+        pk, _ = find_peaks(-a, prominence=min_prom, distance=max(1, int(0.5 * T * fps)))
+        out[side], times[side] = len(pk), (pk + i0) / fps
+    lt, rt = times["left"], times["right"]
+    alt = bool(len(lt) >= 2 and len(rt) >= 2 and abs(len(lt) - len(rt)) <= 1
+               and np.median([np.min(np.abs(lt - r)) for r in rt]) > 0.2 * T)        # the arms peak at different moments
+    return dict(left=out["left"], right=out["right"], single_arm_pulls=out["left"] + out["right"], alternating=alt)
+
+
 def classify_set(res, s, bank, k=5, sc=None, min_frames=6):
     """-> dict describing the exercise of set `s` (an entry of res['sets']). Never raises on odd input; says why it cannot decide."""
     fps, Pf = res["fps"], res["Pf"]
