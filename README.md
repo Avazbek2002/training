@@ -20,7 +20,7 @@ Off-the-shelf pretrained models only (no fine-tuning): 2D pose with RTMPose, opt
     compare_3d.py          report, angle charts, per-side table; --video writes the footage + angle-chart overlay video
     overlay_video.py, pose3d_common.py
 3_utilities/      trim_clip.py (OpenCV trimmer when ffmpeg is missing), upload_minio.py, download_minio.py
-4_synthetic/      Blender reference animations (7 exercises), 2D projections, kNN bank + evaluation, reference_bank.npz used by the classifier
+4_synthetic/      Blender reference animations (8 exercises), 2D projections, kNN bank + evaluation, reference_bank.npz used by the classifier
 tests/            synthetic tests (no models or videos needed):  bash tests/run_tests.sh
 run_all.sh        every video in test_vids/ -> segmenter -> MotionAGFormer -> SAM 3D Body -> comparison + overlay, from scratch
 ```

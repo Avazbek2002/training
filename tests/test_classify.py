@@ -30,7 +30,7 @@ def run(ex, var, az, *extra):
     return json.load(open(d / "o" / "sets.json"))["sets"], p.stdout
 
 # 1) the CLI names the set; reps are still counted correctly
-for ex, var, az in (("squat", "deep", 45), ("pullup", "strict", 90), ("muscleup", "kip", 0), ("pushup", "strict", 45)):
+for ex, var, az in (("squat", "deep", 45), ("pullup", "strict", 90), ("muscleup", "kip", 0), ("pushup", "strict", 45), ("dragon_flag", "full", 45)):
     sets, out = run(ex, var, az)
     assert len(sets) == 1 and sets[0]["summary"]["reps"] == 5, (ex, [s["summary"]["reps"] for s in sets])
     X = sets[0]["exercise"]

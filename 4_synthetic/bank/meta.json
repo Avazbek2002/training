@@ -1,7 +1,7 @@
 {
- "reps_total": 6000,
- "distinct_sets": 1200,
- "variants": 15,
+ "reps_total": 6800,
+ "distinct_sets": 1360,
+ "variants": 17,
  "azimuths": [
   0.0,
   45.0,
@@ -16,6 +16,7 @@
  "reps_per_set": 5,
  "per_class": {
   "archer_pullup": 1200,
+  "dragon_flag": 800,
   "handstand_pushup": 800,
   "muscleup": 800,
   "pistol": 800,

@@ -9,7 +9,8 @@ One folder per exercise under `animations/`. Each variant has:
 - `make_<exercise>.py` and `<exercise>.blend`: the generator script and the Blender scene
 
 Exercises: muscleup (strict, kip), pullup (strict, kip), archer_pullup (left, right, alternating),
-handstand_pushup (strict, wide), pushup (strict, wide), squat (parallel, deep), pistol (full, half).
+handstand_pushup (strict, wide), pushup (strict, wide), squat (parallel, deep), pistol (full, half),
+dragon_flag (full, tuck; supine on a bench, hands holding a fixed bar behind the head, body swinging about the shoulders).
 
 These are templates (symmetric, rigid, kinematic), not measured data. Use them for
 camera-sweep and segmenter tests; do not tune final thresholds on them alone.
@@ -34,13 +35,13 @@ length, 1080x1920 frame, no lens distortion, no occlusion (a hidden limb is stil
 `python 4_synthetic/make_bank.py` varies every animation (body height, limb ratios, range of motion, tempo and non-uniform tempo,
 camera azimuth/elevation/distance, keypoint noise, random cut point of the rep), projects it to 2D and writes one signature per rep:
 the phase-normalised shape of 9 angle channels (4 hinge angles + 5 segment orientations against the vertical, see below), ROM share, harmonics, cross-joint lags, absolute levels and image-plane context
-(trunk verticality, hand height, ankle height). Default 15 variants x 8 azimuths x 10 sets x 5 reps = 6000 reps (19 s), deterministic per `--seed`.
+(trunk verticality, hand height, ankle height). Default 17 variants x 8 azimuths x 10 sets x 5 reps = 6800 reps (about 20 s), deterministic per `--seed`.
 `bank/bank.npz` is regenerated, not committed; `bank/meta.json` and `bank/eval/` are.
 
 `python 4_synthetic/eval_bank.py` runs a kNN (k=5) over feature sets and four splits (test reps never share a set with training reps):
 grouped CV, leave-one-variant-out, unseen azimuths, and both. See `bank/eval/report.md`, `confusion.png`, `azimuth_heatmap.png`.
 
-What it shows (synthetic templates, 7 exercises, so read it as a design check, not a performance claim):
+What it shows (synthetic templates, 8 exercises (7 in the first runs; dragon flag added later), so read it as a design check, not a performance claim):
 - Within-distribution accuracy is high for every feature set (93-99 %); it says little.
 - On a held-out variant or unseen azimuths the pure pattern features fall to about 50-60 %, and absolute levels do better than shape.
 - Strict pull-up is confused with handstand push-up when only the four angles are used (same elbow/shoulder pattern, straight body);
@@ -55,8 +56,11 @@ vertical: 0 = pointing up towards the head, 90 = horizontal, 180 = pointing down
 Assumption: the phone is level (no roll; no IMU yet), so image vertical = world vertical. Side-on views use the nearer limb.
 Result of adding them (`halves_knn.py`, unseen variant / unseen azimuths / both unseen, 3 halves = upper, lower, body):
 pattern only 0.60 / 0.71 / 0.43 -> 0.73 / 0.86 / 0.59; with context 0.89 / 0.86 / 0.75 -> 0.88 / 0.88 / 0.74 (no gain on the seven
-exercises, because the context already carries trunk and hand height). The new channels matter for exercises the bank does not
-contain yet (a dragon flag needs its own template, see `animations/`), which this synthetic evaluation cannot test.
+exercises, because the context already carries trunk and hand height). With the dragon flag templates added (8 exercises, 6800 reps)
+the same comparison gives 0.887 / 0.911 / 0.777 without and 0.892 / 0.924 / 0.790 with segments; pattern only 0.57 -> 0.74 on an unseen
+variant. Dragon flag recall on an unseen variant: 0.97 -> 1.00 with context, 0.60 -> 0.90 on pattern alone. (In these templates the
+shoulder hinge also moves, because the hands stay on the bar, so hinge angles alone already separate it; the body-line angle is the
+stronger signal for a free-hanging or flat-body move that this bank does not yet contain.)
 
 ## Upper/lower-body pattern kNN (`halves_knn.py`)
 
@@ -72,10 +76,10 @@ so they are only separated once context is added.
 `1_core_pipeline/exercise_classifier.py` holds the signature code (shared with `make_bank.py`) and classifies each set found by
 `session_segmenter.py`; the result is `sets[i]["exercise"]` in `sets.json` and one printed line per set. It compares peak-to-peak
 cycles (the segmenter's own rep windows omit the rest ends and would not match the bank's full cycles). The bank is
-`bank/reference_bank.npz` (rebuilt by `make_bank.py`, 6 MB, committed).
+`bank/reference_bank.npz` (rebuilt by `make_bank.py`, 6.8 MB, committed).
 
 Pipeline-level check on synthetic keypoints (animation -> projection -> noise -> segmenter -> classifier, one 5-rep set per run):
-- bank as shipped, camera 0/45/90 deg: 43 of 45 runs detected a set, all 43 named correctly (42 with exactly 5 reps)
-- held out: the variant removed from the bank, camera 22/67/112/157 deg, 5 deg elevation: 58 of 60 detected, 50 correct
-  (51 before the segment channels; one archer pull-up now reads as pull-up).
+- bank as shipped, camera 0/45/90 deg: 49 of 51 runs detected a set, all 49 named correctly (48 with exactly 5 reps)
+- held out: the variant removed from the bank, camera 22/67/112/157 deg, 5 deg elevation: 66 of 68 detected, 59 correct
+  (all 8 dragon flag runs right, but the other variant, full or tuck, stays in the bank, so that is an optimistic test).
   All 7 errors are pull-ups named archer pull-up (reported with "high" confidence), so the confidence is not calibrated.

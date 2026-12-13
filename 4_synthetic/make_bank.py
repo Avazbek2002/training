@@ -31,7 +31,7 @@ Output (--out, default ./bank):  bank.npz (blocks + labels), reference_bank.npz 
 meta.json (counts and parameter ranges).
 Deterministic for a given --seed.
 
-    python make_bank.py                 # 15 variants x 8 azimuths x 10 sets x 5 reps = 6000 reps
+    python make_bank.py                 # 17 variants x 8 azimuths x 10 sets x 5 reps = 6800 reps
     python make_bank.py --sets 20
 """
 import argparse, json, sys, time

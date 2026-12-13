@@ -22,7 +22,7 @@ Each rep votes with its 5 nearest bank reps (weighted by score); the set takes t
 
 Limits (read before trusting a label)
   * A set of n reps gives n-1 peak-to-peak cycles to compare; the segmenter's own rep windows are not used (they omit the rest ends).
-  * Only the exercises in the bank can be named: squat, pistol squat, pull-up, archer pull-up, muscle-up, push-up, handstand
+  * Only the exercises in the bank can be named: squat, pistol squat, pull-up, archer pull-up, muscle-up, push-up, dragon flag, handstand
     push-up. Anything else is forced onto the nearest one; a low confidence is the only sign.
   * The bank is synthetic and has not been validated on real recordings. Thresholds for `confidence` are provisional.
   * Held-out tests on the synthetic bank: ~0.9 when a form variant is unseen, ~0.75 when variant AND camera angle are unseen.
@@ -49,7 +49,8 @@ D_PATTERN, D_CTX = 0.5, 1.5     # distances at which the pattern / context simil
 HALVES_9 = {"up": (0, 1, 8), "lo": (2, 3, 6, 7), "body": (4, 5)}   # channel indices per half
 HALVES_4 = {"up": (0, 1), "lo": (2, 3)}                            # banks built before the segment channels existed
 DISPLAY = {"pullup": "pull-up", "archer_pullup": "archer pull-up", "muscleup": "muscle-up", "pushup": "push-up",
-           "handstand_pushup": "handstand push-up", "squat": "squat", "pistol": "pistol squat"}
+           "handstand_pushup": "handstand push-up", "squat": "squat", "pistol": "pistol squat",
+           "dragon_flag": "dragon flag"}
 BANK_CANDIDATES = (HERE / "reference_bank.npz", HERE.parent / "4_synthetic" / "bank" / "reference_bank.npz")
 
 

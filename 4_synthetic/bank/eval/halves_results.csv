@@ -1,49 +1,49 @@
 split,variant,accuracy,balanced_accuracy
-grouped CV,"V0 raw curves, max of halves  (as proposed)",0.92,0.917
-grouped CV,"V1 gated curves, max",0.918,0.916
-grouped CV,"V2 gated, both-active only, max",0.927,0.924
-grouped CV,"V3 gated, both-active only, ROM-weighted mean",0.893,0.888
-grouped CV,"V4 gated, mean of halves (no max)",0.909,0.906
-grouped CV,V0 + context (50/50),0.996,0.996
-grouped CV,upper only (both-active),0.841,0.832
-grouped CV,lower only (both-active),0.433,0.459
-grouped CV,S1 hinge halves + context(5)  [= before segments],0.996,0.996
-grouped CV,"S2 + segments in the halves and a body half, context(5)  [new default]",0.995,0.996
-grouped CV,"S3 segments only (trunk + body line), pattern",0.945,0.95
-grouped CV,"S4 pattern only, 3 halves with segments",0.958,0.957
-leave-variant-out,"V0 raw curves, max of halves  (as proposed)",0.598,0.593
-leave-variant-out,"V1 gated curves, max",0.582,0.579
-leave-variant-out,"V2 gated, both-active only, max",0.594,0.593
-leave-variant-out,"V3 gated, both-active only, ROM-weighted mean",0.599,0.597
-leave-variant-out,"V4 gated, mean of halves (no max)",0.553,0.552
-leave-variant-out,V0 + context (50/50),0.892,0.889
-leave-variant-out,upper only (both-active),0.487,0.478
-leave-variant-out,lower only (both-active),0.202,0.213
-leave-variant-out,S1 hinge halves + context(5)  [= before segments],0.892,0.889
-leave-variant-out,"S2 + segments in the halves and a body half, context(5)  [new default]",0.884,0.88
-leave-variant-out,"S3 segments only (trunk + body line), pattern",0.607,0.606
-leave-variant-out,"S4 pattern only, 3 halves with segments",0.73,0.726
-unseen azimuths,"V0 raw curves, max of halves  (as proposed)",0.712,0.719
-unseen azimuths,"V1 gated curves, max",0.665,0.674
-unseen azimuths,"V2 gated, both-active only, max",0.722,0.728
-unseen azimuths,"V3 gated, both-active only, ROM-weighted mean",0.679,0.682
-unseen azimuths,"V4 gated, mean of halves (no max)",0.755,0.765
-unseen azimuths,V0 + context (50/50),0.86,0.865
-unseen azimuths,upper only (both-active),0.668,0.671
-unseen azimuths,lower only (both-active),0.358,0.379
-unseen azimuths,S1 hinge halves + context(5)  [= before segments],0.86,0.865
-unseen azimuths,"S2 + segments in the halves and a body half, context(5)  [new default]",0.88,0.886
-unseen azimuths,"S3 segments only (trunk + body line), pattern",0.875,0.885
-unseen azimuths,"S4 pattern only, 3 halves with segments",0.856,0.864
-both,"V0 raw curves, max of halves  (as proposed)",0.426,0.437
-both,"V1 gated curves, max",0.398,0.408
-both,"V2 gated, both-active only, max",0.43,0.442
-both,"V3 gated, both-active only, ROM-weighted mean",0.431,0.442
-both,"V4 gated, mean of halves (no max)",0.418,0.426
-both,V0 + context (50/50),0.753,0.757
-both,upper only (both-active),0.35,0.356
-both,lower only (both-active),0.148,0.155
-both,S1 hinge halves + context(5)  [= before segments],0.753,0.757
-both,"S2 + segments in the halves and a body half, context(5)  [new default]",0.739,0.744
-both,"S3 segments only (trunk + body line), pattern",0.538,0.538
-both,"S4 pattern only, 3 halves with segments",0.593,0.599
+grouped CV,"V0 raw curves, max of halves  (as proposed)",0.909,0.906
+grouped CV,"V1 gated curves, max",0.857,0.852
+grouped CV,"V2 gated, both-active only, max",0.916,0.914
+grouped CV,"V3 gated, both-active only, ROM-weighted mean",0.903,0.9
+grouped CV,"V4 gated, mean of halves (no max)",0.908,0.906
+grouped CV,V0 + context (50/50),0.996,0.997
+grouped CV,upper only (both-active),0.855,0.849
+grouped CV,lower only (both-active),0.405,0.426
+grouped CV,S1 hinge halves + context(5)  [= before segments],0.996,0.997
+grouped CV,"S2 + segments in the halves and a body half, context(5)  [new default]",0.997,0.998
+grouped CV,"S3 segments only (trunk + body line), pattern",0.946,0.951
+grouped CV,"S4 pattern only, 3 halves with segments",0.961,0.959
+leave-variant-out,"V0 raw curves, max of halves  (as proposed)",0.569,0.565
+leave-variant-out,"V1 gated curves, max",0.499,0.493
+leave-variant-out,"V2 gated, both-active only, max",0.577,0.576
+leave-variant-out,"V3 gated, both-active only, ROM-weighted mean",0.599,0.599
+leave-variant-out,"V4 gated, mean of halves (no max)",0.556,0.555
+leave-variant-out,V0 + context (50/50),0.887,0.886
+leave-variant-out,upper only (both-active),0.518,0.513
+leave-variant-out,lower only (both-active),0.166,0.174
+leave-variant-out,S1 hinge halves + context(5)  [= before segments],0.887,0.886
+leave-variant-out,"S2 + segments in the halves and a body half, context(5)  [new default]",0.892,0.888
+leave-variant-out,"S3 segments only (trunk + body line), pattern",0.59,0.587
+leave-variant-out,"S4 pattern only, 3 halves with segments",0.74,0.737
+unseen azimuths,"V0 raw curves, max of halves  (as proposed)",0.713,0.719
+unseen azimuths,"V1 gated curves, max",0.606,0.611
+unseen azimuths,"V2 gated, both-active only, max",0.723,0.73
+unseen azimuths,"V3 gated, both-active only, ROM-weighted mean",0.694,0.699
+unseen azimuths,"V4 gated, mean of halves (no max)",0.747,0.754
+unseen azimuths,V0 + context (50/50),0.911,0.918
+unseen azimuths,upper only (both-active),0.695,0.7
+unseen azimuths,lower only (both-active),0.336,0.353
+unseen azimuths,S1 hinge halves + context(5)  [= before segments],0.911,0.918
+unseen azimuths,"S2 + segments in the halves and a body half, context(5)  [new default]",0.924,0.931
+unseen azimuths,"S3 segments only (trunk + body line), pattern",0.883,0.892
+unseen azimuths,"S4 pattern only, 3 halves with segments",0.869,0.877
+both,"V0 raw curves, max of halves  (as proposed)",0.445,0.455
+both,"V1 gated curves, max",0.361,0.368
+both,"V2 gated, both-active only, max",0.455,0.467
+both,"V3 gated, both-active only, ROM-weighted mean",0.465,0.479
+both,"V4 gated, mean of halves (no max)",0.44,0.45
+both,V0 + context (50/50),0.777,0.784
+both,upper only (both-active),0.408,0.418
+both,lower only (both-active),0.131,0.137
+both,S1 hinge halves + context(5)  [= before segments],0.777,0.784
+both,"S2 + segments in the halves and a body half, context(5)  [new default]",0.79,0.795
+both,"S3 segments only (trunk + body line), pattern",0.534,0.533
+both,"S4 pattern only, 3 halves with segments",0.623,0.63
